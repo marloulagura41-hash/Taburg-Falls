@@ -161,7 +161,7 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
             cellStyle = 'bg-transparent text-[#555B53] cursor-not-allowed';
           } else if (isBooked) {
             cellStyle =
-              'bg-[#131712] text-[#6B7069] line-through cursor-not-allowed';
+              'bg-[#4D221C]/85 border border-[#C96B5A]/55 text-[#F4B8AC] line-through cursor-not-allowed';
           } else if (isCheckIn || isCheckOut) {
             cellStyle = 'bg-[#D3A976] text-[#151A14] font-semibold';
           } else if (isInRange) {
@@ -192,7 +192,7 @@ export const AvailabilityCalendar: React.FC<AvailabilityCalendarProps> = ({
             Selected
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 bg-[#131712] border border-white/15 inline-block" />
+            <span className="w-2.5 h-2.5 bg-[#4D221C]/85 border border-[#C96B5A]/55 inline-block" />
             Reserved
           </span>
         </div>

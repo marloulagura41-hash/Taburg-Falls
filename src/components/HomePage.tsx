@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, ChevronLeft, ChevronRight, MapPin, Search } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
 import { DRIVE_TIMES, LOCAL_FAVORITES, TESTIMONIALS } from '../data/siteContent';
 import { VILLAS } from '../data/villas';
 import { AvailabilityBlock, Villa } from '../types/booking';
-import { addDays, isVillaAvailable } from '../utils/dates';
+import { isVillaAvailable } from '../utils/dates';
 import { FaqSection } from './FaqSection';
+import { SearchDateBar } from './SearchDateBar';
 import { VillaCard } from './VillaCard';
 import { VillaImage } from './VillaImage';
 
@@ -115,11 +116,11 @@ export const HomePage: React.FC<HomePageProps> = ({
     <div>
       {/* 1. Full-Width Hero Showcase with Real Taberg Falls Villa & Riverfront Photography */}
       <section
-        className="relative min-h-[82vh] flex items-center justify-center overflow-hidden bg-[#151A14]"
+        className="relative z-30 min-h-[82vh] flex items-center justify-center bg-[#151A14]"
         onMouseEnter={() => setHeroPaused(true)}
         onMouseLeave={() => setHeroPaused(false)}
       >
-        <div className="absolute inset-0">
+        <div className="absolute inset-0 overflow-hidden">
           {HERO_SLIDES.map((slide, idx) => {
             const isActive = idx === heroIndex;
             return (
@@ -182,71 +183,20 @@ export const HomePage: React.FC<HomePageProps> = ({
             Private mirror villas perched above East Branch Fish Creek in the Adirondack foothills. Floor-to-ceiling glass, private hot tubs, and forest quiet.
           </p>
 
-          {/* Direct Availability Booking Bar */}
-          <div className="w-full max-w-3xl bg-white/95 backdrop-blur-sm text-[#151A14] rounded-2xl sm:rounded-full p-2 sm:pl-6 shadow-[0_18px_42px_rgba(0,0,0,0.48)] border border-white/40 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 text-left">
-            <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 items-center">
-              <div className="px-2 py-1">
-                <label
-                  htmlFor="home-checkin"
-                  className="block text-[11px] font-medium text-[#565B54]"
-                >
-                  Check-in
-                </label>
-                <input
-                  id="home-checkin"
-                  type="date"
-                  min={todayStr}
-                  value={checkIn}
-                  onChange={(e) => onCheckInChange(e.target.value)}
-                  className="w-full text-xs font-mono-tabular font-medium text-[#151A14] bg-transparent focus:outline-none"
-                />
-              </div>
-
-              <div className="px-2 py-1 sm:border-l sm:border-[#E2E0D8] sm:pl-4">
-                <label
-                  htmlFor="home-checkout"
-                  className="block text-[11px] font-medium text-[#565B54]"
-                >
-                  Check-out
-                </label>
-                <input
-                  id="home-checkout"
-                  type="date"
-                  min={checkIn ? addDays(checkIn, 2) : addDays(todayStr, 2)}
-                  value={checkOut}
-                  onChange={(e) => onCheckOutChange(e.target.value)}
-                  className="w-full text-xs font-mono-tabular font-medium text-[#151A14] bg-transparent focus:outline-none"
-                />
-              </div>
-
-              <div className="px-2 py-1 sm:border-l sm:border-[#E2E0D8] sm:pl-4">
-                <label
-                  htmlFor="home-guests"
-                  className="block text-[11px] font-medium text-[#565B54]"
-                >
-                  Guests (18+)
-                </label>
-                <select
-                  id="home-guests"
-                  value={guests}
-                  onChange={(e) => onGuestsChange(Number(e.target.value))}
-                  className="w-full text-xs font-medium text-[#151A14] bg-transparent focus:outline-none cursor-pointer"
-                >
-                  <option value={2}>2 Adults</option>
-                  <option value={1}>1 Adult</option>
-                </select>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('stays')}
-              className="h-12 px-7 bg-[#1F2A1F] text-[#F5F1E8] rounded-xl sm:rounded-full text-sm font-medium hover:bg-[#2E3D2E] transition-colors flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Search className="w-4 h-4" />
-              <span>Search Stays</span>
-            </button>
-          </div>
+          {/* Direct Availability Booking Bar with Reserved Date Highlights */}
+          <SearchDateBar
+            todayStr={todayStr}
+            checkIn={checkIn}
+            checkOut={checkOut}
+            guests={guests}
+            availabilityBlocks={availabilityBlocks}
+            searchLabel="Search Stays"
+            onCheckInChange={onCheckInChange}
+            onCheckOutChange={onCheckOutChange}
+            onGuestsChange={onGuestsChange}
+            onSearch={() => onNavigate('stays')}
+            variant="hero"
+          />
         </div>
 
         {/* Bottom Featured Villa Bar & Slide Selector */}

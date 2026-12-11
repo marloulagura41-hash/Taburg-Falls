@@ -1,0 +1,6 @@
+{
+  "name": "Tàberg Falls Stays — Direct Booking Engine",
+  "description": "Direct availability search, instant rate calculator, and reservation engine for Tàberg Falls luxury mirror villas in the Adirondacks.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

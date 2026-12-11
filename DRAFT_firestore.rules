@@ -1,0 +1,222 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidVillaSlug(slug) {
+      return slug in [
+        'the-vista-at-taberg-falls',
+        'the-cascade-at-taberg-falls',
+        'the-overlook-at-taberg-falls',
+        'the-perch-at-taberg-falls',
+        'the-canopy-at-taberg-falls',
+        'the-bluff-at-taberg-falls'
+      ];
+    }
+
+    function isValidDateString(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidAddonsList(addons) {
+      return addons is list &&
+        addons.size() <= 6 &&
+        (addons.size() == 0 || (addons[0] is string && addons[0].size() <= 40)) &&
+        addons.hasOnly([
+          'firewood-bundle',
+          'late-checkout',
+          'celebration-champagne',
+          'adirondack-breakfast',
+          'private-stargazing-kit',
+          'early-checkin'
+        ]);
+    }
+
+    function isValidReservation(data) {
+      return data.keys().hasAll([
+        'guestUid', 'confirmationCode', 'villaSlug', 'villaName',
+        'checkIn', 'checkOut', 'nights', 'guests',
+        'guestName', 'guestEmail', 'guestPhone', 'specialRequests',
+        'addons', 'nightlyRate', 'addonsTotal', 'taxAmount',
+        'securityDeposit', 'totalAmount',
+        'paymentMethod', 'paymentPlan', 'paymentSummary', 'amountPaidNow', 'balanceDue',
+        'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'guestUid', 'confirmationCode', 'villaSlug', 'villaName',
+        'checkIn', 'checkOut', 'nights', 'guests',
+        'guestName', 'guestEmail', 'guestPhone', 'specialRequests',
+        'addons', 'nightlyRate', 'addonsTotal', 'taxAmount',
+        'securityDeposit', 'totalAmount',
+        'paymentMethod', 'paymentPlan', 'paymentSummary', 'amountPaidNow', 'balanceDue',
+        'status', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.guestUid) &&
+      data.confirmationCode is string && data.confirmationCode.size() >= 6 && data.confirmationCode.size() <= 24 && data.confirmationCode.matches('^TF-[A-Z0-9]{4,12}$') &&
+      isValidVillaSlug(data.villaSlug) &&
+      data.villaName is string && data.villaName.size() >= 3 && data.villaName.size() <= 80 &&
+      isValidDateString(data.checkIn) &&
+      isValidDateString(data.checkOut) &&
+      data.checkIn < data.checkOut &&
+      data.nights is int && data.nights >= 2 && data.nights <= 30 &&
+      data.guests is int && data.guests >= 1 && data.guests <= 2 &&
+      data.guestName is string && data.guestName.size() >= 2 && data.guestName.size() <= 100 &&
+      data.guestEmail is string && data.guestEmail.size() >= 5 && data.guestEmail.size() <= 120 && data.guestEmail.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+      data.guestPhone is string && data.guestPhone.size() >= 7 && data.guestPhone.size() <= 30 &&
+      data.specialRequests is string && data.specialRequests.size() <= 500 &&
+      isValidAddonsList(data.addons) &&
+      data.nightlyRate is number && data.nightlyRate >= 400 && data.nightlyRate <= 2500 &&
+      data.addonsTotal is number && data.addonsTotal >= 0 && data.addonsTotal <= 2000 &&
+      data.taxAmount is number && data.taxAmount >= 0 && data.taxAmount <= 10000 &&
+      data.securityDeposit is number && data.securityDeposit >= 0 && data.securityDeposit <= 1000 &&
+      data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 100000 &&
+      data.paymentMethod in ['card', 'apple_pay', 'google_pay', 'bank_transfer'] &&
+      data.paymentPlan in ['full', 'split_50_50'] &&
+      data.paymentSummary is string && data.paymentSummary.size() >= 3 && data.paymentSummary.size() <= 60 &&
+      data.amountPaidNow is number && data.amountPaidNow > 0 && data.amountPaidNow <= data.totalAmount &&
+      data.balanceDue is number && data.balanceDue >= 0 && data.balanceDue <= data.totalAmount &&
+      data.status in ['confirmed', 'cancelled'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAvailabilityBlock(data) {
+      return data.keys().hasAll([
+        'reservationId', 'guestUid', 'villaSlug', 'checkIn', 'checkOut', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'reservationId', 'guestUid', 'villaSlug', 'checkIn', 'checkOut', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.reservationId) &&
+      isValidId(data.guestUid) &&
+      isValidVillaSlug(data.villaSlug) &&
+      isValidDateString(data.checkIn) &&
+      isValidDateString(data.checkOut) &&
+      data.checkIn < data.checkOut &&
+      data.status in ['confirmed', 'cancelled'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /reservations/{reservationId} {
+      allow get: if isSignedIn() && isValidId(reservationId) && existing().guestUid == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.guestUid == request.auth.uid;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(reservationId) &&
+        isValidReservation(incoming()) &&
+        incoming().guestUid == request.auth.uid &&
+        incoming().status == 'confirmed' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/availability/$(reservationId)) &&
+        getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.reservationId == reservationId &&
+        getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.guestUid == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.villaSlug == incoming().villaSlug &&
+        getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.checkIn == incoming().checkIn &&
+        getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.checkOut == incoming().checkOut &&
+        getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.status == 'confirmed';
+
+      allow update: if isVerifiedUser() &&
+        isValidId(reservationId) &&
+        isValidReservation(incoming()) &&
+        existing().guestUid == request.auth.uid &&
+        existing().status == 'confirmed' &&
+        incoming().guestUid == existing().guestUid &&
+        incoming().confirmationCode == existing().confirmationCode &&
+        incoming().villaSlug == existing().villaSlug &&
+        incoming().villaName == existing().villaName &&
+        incoming().checkIn == existing().checkIn &&
+        incoming().checkOut == existing().checkOut &&
+        incoming().nights == existing().nights &&
+        incoming().guests == existing().guests &&
+        incoming().nightlyRate == existing().nightlyRate &&
+        incoming().addonsTotal == existing().addonsTotal &&
+        incoming().taxAmount == existing().taxAmount &&
+        incoming().securityDeposit == existing().securityDeposit &&
+        incoming().totalAmount == existing().totalAmount &&
+        incoming().paymentMethod == existing().paymentMethod &&
+        incoming().paymentPlan == existing().paymentPlan &&
+        incoming().paymentSummary == existing().paymentSummary &&
+        incoming().amountPaidNow == existing().amountPaidNow &&
+        incoming().balanceDue == existing().balanceDue &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Guest cancels confirmed reservation (must atomically cancel availability block)
+          (
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+            getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.status == 'cancelled'
+          ) ||
+          // Action 2: Guest updates contact phone or arrival requests
+          (
+            incoming().status == 'confirmed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['guestPhone', 'specialRequests', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    match /availability/{blockId} {
+      // Only confirmed blocks are publicly readable (zero PII stored in availability)
+      allow get: if isValidId(blockId) && (
+        existing().status == 'confirmed' ||
+        (isSignedIn() && existing().guestUid == request.auth.uid)
+      );
+      allow list: if resource.data.status == 'confirmed';
+
+      allow create: if isVerifiedUser() &&
+        isValidId(blockId) &&
+        isValidAvailabilityBlock(incoming()) &&
+        incoming().reservationId == blockId &&
+        incoming().guestUid == request.auth.uid &&
+        incoming().status == 'confirmed' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/reservations/$(blockId));
+
+      allow update: if isVerifiedUser() &&
+        isValidId(blockId) &&
+        isValidAvailabilityBlock(incoming()) &&
+        existing().guestUid == request.auth.uid &&
+        existing().status == 'confirmed' &&
+        incoming().reservationId == existing().reservationId &&
+        incoming().guestUid == existing().guestUid &&
+        incoming().villaSlug == existing().villaSlug &&
+        incoming().checkIn == existing().checkIn &&
+        incoming().checkOut == existing().checkOut &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().status == 'cancelled' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        getAfter(/databases/$(database)/documents/reservations/$(blockId)).data.status == 'cancelled';
+
+      allow delete: if false;
+    }
+  }
+}

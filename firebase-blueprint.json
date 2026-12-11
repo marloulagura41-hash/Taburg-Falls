@@ -1,0 +1,260 @@
+{
+  "entities": {
+    "Reservation": {
+      "title": "Reservation",
+      "description": "A direct stay reservation at a Tàberg Falls mirror villa, containing guest contact details and pricing breakdown.",
+      "type": "object",
+      "properties": {
+        "guestUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the guest who created the reservation."
+        },
+        "confirmationCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^TF-[A-Z0-9]{4,12}$",
+          "description": "Human-readable booking confirmation reference."
+        },
+        "villaSlug": {
+          "type": "string",
+          "enum": [
+            "the-vista-at-taberg-falls",
+            "the-cascade-at-taberg-falls",
+            "the-overlook-at-taberg-falls",
+            "the-perch-at-taberg-falls",
+            "the-canopy-at-taberg-falls",
+            "the-bluff-at-taberg-falls"
+          ],
+          "description": "Canonical slug of the reserved villa."
+        },
+        "villaName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "description": "Display name of the reserved villa."
+        },
+        "checkIn": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10,
+          "description": "Check-in date in YYYY-MM-DD format."
+        },
+        "checkOut": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10,
+          "description": "Check-out date in YYYY-MM-DD format."
+        },
+        "nights": {
+          "type": "integer",
+          "description": "Number of nights (minimum 2)."
+        },
+        "guests": {
+          "type": "integer",
+          "description": "Number of adult guests (1 or 2)."
+        },
+        "guestName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Primary guest full name."
+        },
+        "guestEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+          "description": "Primary guest email address."
+        },
+        "guestPhone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 30,
+          "description": "Primary guest contact phone number."
+        },
+        "specialRequests": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional arrival notes or stay requests."
+        },
+        "addons": {
+          "type": "array",
+          "description": "Bounded list of selected add-on IDs (max 6)."
+        },
+        "nightlyRate": {
+          "type": "number",
+          "description": "Base nightly rate in USD."
+        },
+        "addonsTotal": {
+          "type": "number",
+          "description": "Total USD for selected add-ons."
+        },
+        "taxAmount": {
+          "type": "number",
+          "description": "Occupancy and sales taxes in USD."
+        },
+        "securityDeposit": {
+          "type": "number",
+          "description": "Refundable security deposit hold in USD."
+        },
+        "totalAmount": {
+          "type": "number",
+          "description": "Total reservation charge in USD (excluding refundable deposit hold)."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["card", "apple_pay", "google_pay", "bank_transfer"],
+          "description": "Selected payment method identifier."
+        },
+        "paymentPlan": {
+          "type": "string",
+          "enum": ["full", "split_50_50"],
+          "description": "Selected payment schedule: full payment or 50/50 split deposit."
+        },
+        "paymentSummary": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 60,
+          "description": "Safe masked payment instrument label (e.g. Visa ending in 4242 or Apple Pay)."
+        },
+        "amountPaidNow": {
+          "type": "number",
+          "description": "Amount authorized at booking in USD."
+        },
+        "balanceDue": {
+          "type": "number",
+          "description": "Remaining balance in USD (0 if paid in full)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["confirmed", "cancelled"],
+          "description": "Current reservation lifecycle status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of booking creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "guestUid",
+        "confirmationCode",
+        "villaSlug",
+        "villaName",
+        "checkIn",
+        "checkOut",
+        "nights",
+        "guests",
+        "guestName",
+        "guestEmail",
+        "guestPhone",
+        "specialRequests",
+        "addons",
+        "nightlyRate",
+        "addonsTotal",
+        "taxAmount",
+        "securityDeposit",
+        "totalAmount",
+        "paymentMethod",
+        "paymentPlan",
+        "paymentSummary",
+        "amountPaidNow",
+        "balanceDue",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AvailabilityBlock": {
+      "title": "AvailabilityBlock",
+      "description": "Non-PII calendar date block synchronized atomically with each reservation for real-time villa availability lookup.",
+      "type": "object",
+      "properties": {
+        "reservationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Matching reservation document ID."
+        },
+        "guestUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the guest who created this block."
+        },
+        "villaSlug": {
+          "type": "string",
+          "enum": [
+            "the-vista-at-taberg-falls",
+            "the-cascade-at-taberg-falls",
+            "the-overlook-at-taberg-falls",
+            "the-perch-at-taberg-falls",
+            "the-canopy-at-taberg-falls",
+            "the-bluff-at-taberg-falls"
+          ],
+          "description": "Slug of the blocked villa."
+        },
+        "checkIn": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10,
+          "description": "Blocked start date YYYY-MM-DD."
+        },
+        "checkOut": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10,
+          "description": "Blocked end date YYYY-MM-DD."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["confirmed", "cancelled"],
+          "description": "Block status; only confirmed blocks occupy calendar dates."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "reservationId",
+        "guestUid",
+        "villaSlug",
+        "checkIn",
+        "checkOut",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/reservations/{reservationId}": {
+      "schema": { "$ref": "#/entities/Reservation" },
+      "description": "Private guest reservations containing PII, strictly scoped to the owning guestUid."
+    },
+    "/availability/{blockId}": {
+      "schema": { "$ref": "#/entities/AvailabilityBlock" },
+      "description": "Publicly queryable non-PII date blocks keeping villa calendars accurate across sessions."
+    }
+  }
+}

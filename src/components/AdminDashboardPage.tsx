@@ -724,7 +724,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   >
                     <option value="the-vista">The Vista Flagship (Default Landing Page)</option>
                     <option value="stays">All 6 Stays Availability Page</option>
-                    <option value="home">Resort Overview Page</option>
+                    <option value="home">Villas Overview Page</option>
                   </select>
                 </div>
                 <div>

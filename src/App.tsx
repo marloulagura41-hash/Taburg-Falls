@@ -416,7 +416,7 @@ function TabergFallsWebsite() {
                 currentPage === 'home' ? 'text-[#D3A976]' : ''
               }`}
             >
-              Resort
+              Villas
             </button>
             <button
               type="button"
@@ -487,7 +487,7 @@ function TabergFallsWebsite() {
             {(
               [
                 { id: 'the-vista', label: 'The Vista (Signature Villa)' },
-                { id: 'home', label: 'Resort Overview' },
+                { id: 'home', label: 'Villas Overview' },
                 { id: 'stays', label: 'All 6 Stays' },
                 { id: 'experiences', label: 'Local Favorites' },
                 { id: 'about', label: 'About Us & Map' },
@@ -657,7 +657,7 @@ function TabergFallsWebsite() {
                   onClick={() => navigateTo('home')}
                   className="hover:text-[#D4B787] transition-colors cursor-pointer"
                 >
-                  Resort Overview
+                  Villas Overview
                 </button>
               </li>
               <li>

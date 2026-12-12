@@ -13,7 +13,6 @@ import {
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
 import { Compass, ExternalLink, MapPin, Navigation } from 'lucide-react';
-import { VillaImage } from './VillaImage';
 
 const MAPS_API_KEY =
   (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '';
@@ -71,6 +70,75 @@ const LOCATION_PRESETS: LocationPreset[] = [
 const INITIAL_CAMERA: MapCameraProps = {
   center: { lat: 39.8283, lng: -98.5795 },
   zoom: 4,
+};
+
+function embedUrl(query: string, zoom: number): string {
+  return `https://maps.google.com/maps?q=${encodeURIComponent(query)}&z=${zoom}&output=embed`;
+}
+
+function directionsUrl(query: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+/**
+ * Keyless interactive Google Maps embed. Used whenever no Maps API key is
+ * configured or the JavaScript API fails to load, so a real map always shows.
+ */
+const EmbeddedMap: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
+  const [activeId, setActiveId] = useState<string>('taberg-falls');
+  const preset = LOCATION_PRESETS.find((p) => p.id === activeId) || LOCATION_PRESETS[0];
+  const query = preset.fallbackQuery && preset.id === 'taberg-falls' ? preset.fallbackQuery : preset.query;
+
+  return (
+    <div className="border border-white/15 bg-[#121712] overflow-hidden shadow-[0_18px_45px_rgba(0,0,0,0.35)]">
+      <div className="bg-[#151A14] border-b border-white/10 px-3 py-2.5 flex items-center gap-1.5 overflow-x-auto">
+        {LOCATION_PRESETS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            onClick={() => setActiveId(p.id)}
+            className={`px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              p.id === activeId
+                ? 'bg-[#D3A976] text-[#151A14]'
+                : 'bg-[#1F2A1F] text-[#D0D5CE] border border-white/10 hover:text-white'
+            }`}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <div className={`relative w-full bg-[#1B231B] ${compact ? 'h-[320px] sm:h-[360px]' : 'h-[360px] sm:h-[420px]'}`}>
+        <iframe
+          key={preset.id}
+          title={`Map of ${preset.label}`}
+          src={embedUrl(query, preset.zoom)}
+          className="absolute inset-0 w-full h-full border-0"
+          loading="lazy"
+          referrerPolicy="no-referrer-when-downgrade"
+          allowFullScreen
+        />
+      </div>
+      <div className="bg-[#151A14] border-t border-white/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2 text-[#D0D5CE] min-w-0">
+          <MapPin className="w-3.5 h-3.5 text-[#D3A976] shrink-0" />
+          <span className="truncate">
+            {preset.id === 'taberg-falls'
+              ? 'Annsville & Tàberg, Oneida County, NY · East Branch Fish Creek'
+              : preset.query}
+          </span>
+        </div>
+        <a
+          href={directionsUrl(query)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 font-medium text-[#D3A976] hover:text-[#F5F1E8] transition-colors whitespace-nowrap shrink-0"
+        >
+          <span>Get Directions</span>
+          <ExternalLink className="w-3.5 h-3.5" />
+        </a>
+      </div>
+    </div>
+  );
 };
 
 function isQuotaError(err: unknown): boolean {
@@ -231,31 +299,7 @@ const TabergMapCanvas: React.FC<TabergMapCanvasProps> = ({ compact = false }) =>
     apiStatus === APILoadingStatus.FAILED ||
     apiStatus === APILoadingStatus.AUTH_FAILURE
   ) {
-    return (
-      <div className="border border-white/15 bg-[#121712] overflow-hidden">
-        <div className="relative">
-          <VillaImage
-            src="/photos/site/topo-map.webp"
-            alt="Map overview of Tàberg Falls in Oneida County, New York"
-            className="w-full h-[340px] object-cover opacity-85"
-          />
-          <div className="p-4 bg-[#151A14]/95 border-t border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs text-[#D0D5CE]">
-              Tàberg Falls · Town of Annsville / Tàberg, Oneida County, NY 13471
-            </div>
-            <a
-              href="https://www.google.com/maps/search/?api=1&query=Taberg%2C+Annsville%2C+NY+13471"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D3A976] hover:text-[#F5F1E8] transition-colors shrink-0"
-            >
-              <span>Open in Google Maps</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-          </div>
-        </div>
-      </div>
-    );
+    return <EmbeddedMap compact={compact} />;
   }
 
   return (
@@ -386,29 +430,7 @@ export const TabergLocationMap: React.FC<TabergLocationMapProps> = ({
   compact = false,
 }) => {
   if (!MAPS_API_KEY) {
-    return (
-      <div className="border border-white/15 bg-[#121712] overflow-hidden">
-        <VillaImage
-          src="/photos/site/topo-map.webp"
-          alt="Topographic map of Tàberg Falls in the Adirondack foothills, New York"
-          className="w-full h-auto object-cover"
-        />
-        <div className="bg-[#151A14] border-t border-white/10 px-4 py-3 flex items-center justify-between gap-3 text-xs">
-          <span className="text-[#D0D5CE]">
-            Annsville &amp; Tàberg, Oneida County, NY · East Branch Fish Creek
-          </span>
-          <a
-            href="https://www.google.com/maps/search/?api=1&query=Taberg%2C+Annsville%2C+NY+13471"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 font-medium text-[#D3A976] hover:text-[#F5F1E8] transition-colors shrink-0"
-          >
-            <span>Open in Google Maps</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
-        </div>
-      </div>
-    );
+    return <EmbeddedMap compact={compact} />;
   }
 
   return (

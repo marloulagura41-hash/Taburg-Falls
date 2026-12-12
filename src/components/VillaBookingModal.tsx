@@ -1203,6 +1203,7 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
                 <AvailabilityCalendar
                   villaSlug={villa.slug}
                   minNights={villa.minNights}
+                  nightlyRate={villa.basePrice}
                   checkIn={checkIn}
                   checkOut={checkOut}
                   blocks={blocks}

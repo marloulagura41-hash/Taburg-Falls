@@ -343,7 +343,7 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
                   Pick your dates directly.
                 </h2>
                 <p className="text-sm font-light text-[#D0D5CE] mt-2">
-                  Strikethrough dates are already reserved at The Vista. Select any open 2+ night window to calculate your instant direct rate.
+                  Dates marked in red with ✕ are already booked at The Vista. Each open date shows the nightly rate. Pick any open 2+ night window to see your direct total.
                 </p>
               </div>
 
@@ -351,6 +351,7 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
                 <AvailabilityCalendar
                   villaSlug={vista.slug}
                   minNights={vista.minNights}
+                  nightlyRate={vista.basePrice}
                   checkIn={checkIn}
                   checkOut={checkOut}
                   blocks={availabilityBlocks}

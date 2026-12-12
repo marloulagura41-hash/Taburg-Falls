@@ -21,6 +21,7 @@ import {
 import { AvailabilityCalendar } from './AvailabilityCalendar';
 import { FaqSection } from './FaqSection';
 import { TabergLocationMap } from './TabergLocationMap';
+import { VillaCard } from './VillaCard';
 import { VillaImage } from './VillaImage';
 
 interface VistaLandingPageProps {
@@ -31,6 +32,7 @@ interface VistaLandingPageProps {
   onChangeDates: (checkIn: string, checkOut: string) => void;
   onGuestsChange: (guests: number) => void;
   onReserveVista: (vista: Villa) => void;
+  onSelectVilla: (villa: Villa) => void;
   onBrowseAllStays: () => void;
 }
 
@@ -69,12 +71,17 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
   onChangeDates,
   onGuestsChange,
   onReserveVista,
+  onSelectVilla,
   onBrowseAllStays,
 }) => {
   const vista = useMemo(
     () =>
       VILLAS.find((v) => v.slug === 'the-vista-at-taberg-falls') || VILLAS[0],
     []
+  );
+  const sisterVillas = useMemo(
+    () => VILLAS.filter((v) => v.slug !== vista.slug).slice(0, 3),
+    [vista.slug]
   );
   const [heroIdx, setHeroIdx] = useState(0);
 
@@ -499,6 +506,46 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
             </div>
             <div className="lg:col-span-7">
               <TabergLocationMap compact />
+            </div>
+          </section>
+
+          {/* Other Villas at Taberg Falls */}
+          <section className="pt-16 border-t border-white/15">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+              <div>
+                <div className="text-xs tracking-[0.18em] text-[#D4B787] mb-2">
+                  The Tàberg Falls Collection
+                </div>
+                <h2 className="font-display text-3xl sm:text-4xl font-normal text-[#F5F1E8]">
+                  Explore our other private mirror villas.
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={onBrowseAllStays}
+                className="inline-flex items-center gap-2 text-sm font-medium text-[#D3A976] border-b border-[#D3A976]/60 pb-1 hover:text-[#F5F1E8] hover:border-[#F5F1E8] transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
+              >
+                <span>Compare all 6 villas</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-7">
+              {sisterVillas.map((otherVilla) => {
+                const otherAvail = datesValid
+                  ? isVillaAvailable(otherVilla.slug, checkIn, checkOut, availabilityBlocks)
+                  : true;
+                return (
+                  <VillaCard
+                    key={otherVilla.slug}
+                    villa={otherVilla}
+                    nights={nights}
+                    hasSelectedDates={datesValid}
+                    isAvailable={otherAvail}
+                    onSelect={onSelectVilla}
+                  />
+                );
+              })}
             </div>
           </section>
 

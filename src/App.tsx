@@ -72,13 +72,13 @@ const PAGE_SEO: Record<SitePage, { title: string; description: string }> = {
 };
 
 function readInitialPageFromUrl(): SitePage {
-  if (typeof window === 'undefined') return 'home';
+  if (typeof window === 'undefined') return 'the-vista';
   const params = new URLSearchParams(window.location.search);
   const p = params.get('page');
   if (p && VALID_PAGES.includes(p as SitePage)) {
     return p as SitePage;
   }
-  return 'home';
+  return 'the-vista';
 }
 
 function readInitialVillaFromUrl(): Villa | null {
@@ -124,7 +124,7 @@ function TabergFallsWebsite() {
   useEffect(() => {
     updateDocumentSeo(PAGE_SEO[currentPage]);
     trackFunnelEvent('page_view', `Viewed ${currentPage}`, {
-      page_path: currentPage === 'home' ? '/' : `/?page=${currentPage}`,
+      page_path: currentPage === 'the-vista' ? '/' : `/?page=${currentPage}`,
       page_title: PAGE_SEO[currentPage].title,
     });
   }, [currentPage]);
@@ -285,7 +285,7 @@ function TabergFallsWebsite() {
     setMobileMenuOpen(false);
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
-      if (page === 'home') {
+      if (page === 'the-vista') {
         url.searchParams.delete('page');
       } else {
         url.searchParams.set('page', page);
@@ -396,9 +396,9 @@ function TabergFallsWebsite() {
           {/* Zone 1: Official Tàberg Falls Logo */}
           <button
             type="button"
-            onClick={() => navigateTo('home')}
+            onClick={() => navigateTo('the-vista')}
             className="flex items-center shrink-0 hover:opacity-85 transition-opacity cursor-pointer"
-            aria-label="Tàberg Falls home"
+            aria-label="The Vista at Tàberg Falls home"
           >
             <img
               src="/photos/taberg-falls-logo.svg"
@@ -411,12 +411,12 @@ function TabergFallsWebsite() {
           <nav className="hidden md:flex items-center gap-7 text-sm text-[#F5F1E8]">
             <button
               type="button"
-              onClick={() => navigateTo('the-vista')}
+              onClick={() => navigateTo('home')}
               className={`hover:opacity-75 transition-opacity whitespace-nowrap shrink-0 cursor-pointer ${
-                currentPage === 'the-vista' ? 'text-[#D3A976]' : ''
+                currentPage === 'home' ? 'text-[#D3A976]' : ''
               }`}
             >
-              The Vista
+              Resort
             </button>
             <button
               type="button"
@@ -425,7 +425,7 @@ function TabergFallsWebsite() {
                 currentPage === 'stays' ? 'text-[#D3A976]' : ''
               }`}
             >
-              Stays
+              All Stays
             </button>
             <button
               type="button"
@@ -458,10 +458,16 @@ function TabergFallsWebsite() {
           <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={() => navigateTo('stays')}
+              onClick={() => {
+                if (currentPage === 'the-vista') {
+                  setSelectedVilla(VILLAS[0]);
+                } else {
+                  navigateTo('the-vista');
+                }
+              }}
               className="px-5 py-2 bg-[#1F2A1F] text-[#F5F1E8] text-sm font-medium border border-white/20 hover:bg-[#2E3D2E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Reserve Your Stay
+              {currentPage === 'the-vista' ? 'Reserve The Vista' : 'The Vista Flagship'}
             </button>
             <button
               type="button"
@@ -480,8 +486,8 @@ function TabergFallsWebsite() {
           <div className="md:hidden border-t border-white/15 bg-[#151A14] px-6 py-4 space-y-2 text-sm">
             {(
               [
-                { id: 'home', label: 'Home' },
                 { id: 'the-vista', label: 'The Vista (Signature Villa)' },
+                { id: 'home', label: 'Resort Overview' },
                 { id: 'stays', label: 'All 6 Stays' },
                 { id: 'experiences', label: 'Local Favorites' },
                 { id: 'about', label: 'About Us & Map' },
@@ -563,6 +569,7 @@ function TabergFallsWebsite() {
             }}
             onGuestsChange={setGuests}
             onReserveVista={(v) => setSelectedVilla(v)}
+            onSelectVilla={(v) => setSelectedVilla(v)}
             onBrowseAllStays={() => navigateTo('stays')}
           />
         )}
@@ -616,7 +623,7 @@ function TabergFallsWebsite() {
           <div className="md:col-span-5 space-y-4">
             <button
               type="button"
-              onClick={() => navigateTo('home')}
+              onClick={() => navigateTo('the-vista')}
               className="inline-block hover:opacity-85 transition-opacity cursor-pointer"
             >
               <img
@@ -638,19 +645,19 @@ function TabergFallsWebsite() {
               <li>
                 <button
                   type="button"
-                  onClick={() => navigateTo('home')}
+                  onClick={() => navigateTo('the-vista')}
                   className="hover:text-[#D4B787] transition-colors cursor-pointer"
                 >
-                  Home
+                  The Vista Flagship
                 </button>
               </li>
               <li>
                 <button
                   type="button"
-                  onClick={() => navigateTo('the-vista')}
+                  onClick={() => navigateTo('home')}
                   className="hover:text-[#D4B787] transition-colors cursor-pointer"
                 >
-                  The Vista Flagship
+                  Resort Overview
                 </button>
               </li>
               <li>

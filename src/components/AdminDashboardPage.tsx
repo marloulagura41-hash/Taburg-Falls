@@ -131,7 +131,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     const origin =
       typeof window !== 'undefined' ? window.location.origin : 'https://tabergfalls.com';
     const url = new URL(origin);
-    if (utmTarget !== 'home') {
+    if (utmTarget !== 'the-vista') {
       url.searchParams.set('page', utmTarget);
     }
     if (utmSource.trim()) url.searchParams.set('utm_source', utmSource.trim());
@@ -722,9 +722,9 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                     }
                     className="w-full px-3 py-2 bg-[#151A14] text-[#F5F1E8] border border-white/20 focus:outline-none cursor-pointer"
                   >
-                    <option value="the-vista">The Vista Flagship Landing Page</option>
+                    <option value="the-vista">The Vista Flagship (Default Landing Page)</option>
                     <option value="stays">All 6 Stays Availability Page</option>
-                    <option value="home">Main Homepage</option>
+                    <option value="home">Resort Overview Page</option>
                   </select>
                 </div>
                 <div>

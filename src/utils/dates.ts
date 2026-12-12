@@ -81,7 +81,7 @@ export function isVillaAvailable(
   if (!checkIn || !checkOut || checkIn >= checkOut) return false;
   return !blocks.some(
     (b) =>
-      b.status === 'confirmed' &&
+      (b.status === 'confirmed' || b.status === 'pending') &&
       b.villaSlug === villaSlug &&
       rangesOverlap(checkIn, checkOut, b.checkIn, b.checkOut)
   );
@@ -95,7 +95,7 @@ export function isDateBookedForVilla(
   // A night is occupied if dateStr >= checkIn && dateStr < checkOut
   return blocks.some(
     (b) =>
-      b.status === 'confirmed' &&
+      (b.status === 'confirmed' || b.status === 'pending') &&
       b.villaSlug === villaSlug &&
       dateStr >= b.checkIn &&
       dateStr < b.checkOut

@@ -1,27 +1,100 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
-import { MapPin } from 'lucide-react';
+import { MapPin, Menu, X } from 'lucide-react';
 import { AboutPage } from './components/AboutPage';
+import { AdminDashboardPage } from './components/AdminDashboardPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HomePage } from './components/HomePage';
 import { LocalFavoritesPage } from './components/LocalFavoritesPage';
 import { MyBookingsDrawer } from './components/MyBookingsDrawer';
 import { StaysPage } from './components/StaysPage';
 import { VillaBookingModal } from './components/VillaBookingModal';
+import { VistaLandingPage } from './components/VistaLandingPage';
 import { VILLAS } from './data/villas';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
-import { AvailabilityBlock, Reservation, Villa } from './types/booking';
+import {
+  AvailabilityBlock,
+  Reservation,
+  ReservationStatus,
+  Villa,
+} from './types/booking';
 import { addDays, getNightsBetween, toDateString } from './utils/dates';
+import {
+  captureUtmAttribution,
+  initializeTrackingPixels,
+  trackFunnelEvent,
+  updateDocumentSeo,
+} from './utils/tracking';
 
-type SitePage = 'home' | 'stays' | 'experiences' | 'about';
+export type SitePage = 'home' | 'the-vista' | 'stays' | 'experiences' | 'about' | 'admin';
+
+const VALID_PAGES: SitePage[] = [
+  'home',
+  'the-vista',
+  'stays',
+  'experiences',
+  'about',
+  'admin',
+];
+
+const PAGE_SEO: Record<SitePage, { title: string; description: string }> = {
+  home: {
+    title: 'Tàberg Falls — Private Mirror Villas & Direct Stays',
+    description:
+      'Book private adults-only mirror villas overlooking East Branch Fish Creek in Tàberg, NY. Enjoy $0 cleaning fees, live availability, and direct rates.',
+  },
+  'the-vista': {
+    title: 'The Vista at Tàberg Falls — Signature Waterfall Villa',
+    description:
+      'Reserve The Vista at Tàberg Falls: elevated waterfall views, private outdoor cedar hot tub, mirrored glass walls, and $0 cleaning fees when you book direct.',
+  },
+  stays: {
+    title: 'All 6 Mirror Villas & Live Availability — Tàberg Falls',
+    description:
+      'Compare rates and live availability across all six Tàberg Falls mirror villas in Annsville & Tàberg, NY. Instant direct booking with 50/50 split deposit.',
+  },
+  experiences: {
+    title: 'Local Favorites, Waterfalls & Dining — Tàberg Falls',
+    description:
+      'Discover Adirondack state parks, waterfalls, Delta Lake, and top Mohawk Valley dining minutes from Tàberg Falls Private Villas.',
+  },
+  about: {
+    title: 'Our Story & Adirondack Location — Tàberg Falls',
+    description:
+      'Learn the story behind Tàberg Falls Private Villas and explore directions, drive times, and our interactive location map in Oneida County, NY.',
+  },
+  admin: {
+    title: 'Host Management Console — Tàberg Falls',
+    description:
+      'Host reservations control, manual calendar holds, website audit checklist, and campaign tracking console for Tàberg Falls.',
+  },
+};
+
+function readInitialPageFromUrl(): SitePage {
+  if (typeof window === 'undefined') return 'home';
+  const params = new URLSearchParams(window.location.search);
+  const p = params.get('page');
+  if (p && VALID_PAGES.includes(p as SitePage)) {
+    return p as SitePage;
+  }
+  return 'home';
+}
+
+function readInitialVillaFromUrl(): Villa | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const slug = params.get('villa');
+  if (!slug) return null;
+  return VILLAS.find((v) => v.slug === slug) || null;
+}
 
 function TabergFallsWebsite() {
   const todayStr = useMemo(() => toDateString(new Date()), []);
   const defaultCheckIn = useMemo(() => addDays(todayStr, 7), [todayStr]);
   const defaultCheckOut = useMemo(() => addDays(todayStr, 10), [todayStr]);
 
-  const [currentPage, setCurrentPage] = useState<SitePage>('home');
+  const [currentPage, setCurrentPage] = useState<SitePage>(readInitialPageFromUrl);
   const [checkIn, setCheckIn] = useState<string>(defaultCheckIn);
   const [checkOut, setCheckOut] = useState<string>(defaultCheckOut);
   const [guests, setGuests] = useState<number>(2);
@@ -36,8 +109,40 @@ function TabergFallsWebsite() {
   const [myReservations, setMyReservations] = useState<Reservation[]>([]);
   const [reservationsLoading, setReservationsLoading] = useState<boolean>(false);
 
-  const [selectedVilla, setSelectedVilla] = useState<Villa | null>(null);
+  const [selectedVilla, setSelectedVilla] = useState<Villa | null>(
+    readInitialVillaFromUrl
+  );
   const [bookingsOpen, setBookingsOpen] = useState<boolean>(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
+
+  useEffect(() => {
+    captureUtmAttribution();
+    initializeTrackingPixels();
+  }, []);
+
+  useEffect(() => {
+    updateDocumentSeo(PAGE_SEO[currentPage]);
+    trackFunnelEvent('page_view', `Viewed ${currentPage}`, {
+      page_path: currentPage === 'home' ? '/' : `/?page=${currentPage}`,
+      page_title: PAGE_SEO[currentPage].title,
+    });
+  }, [currentPage]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setCurrentPage(readInitialPageFromUrl());
+      setMobileMenuOpen(false);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (currentUser) => {
@@ -54,7 +159,7 @@ function TabergFallsWebsite() {
     try {
       const q = query(
         collection(db, path),
-        where('status', '==', 'confirmed'),
+        where('status', 'in', ['pending', 'confirmed']),
         limit(200)
       );
       const snap = await getDocs(q);
@@ -68,6 +173,8 @@ function TabergFallsWebsite() {
           checkIn: data.checkIn,
           checkOut: data.checkOut,
           status: data.status,
+          source: data.source || 'guest_booking',
+          note: data.note || '',
         };
       });
       setAvailabilityBlocks(items);
@@ -175,15 +282,27 @@ function TabergFallsWebsite() {
 
   const navigateTo = (page: SitePage) => {
     setCurrentPage(page);
+    setMobileMenuOpen(false);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (page === 'home') {
+        url.searchParams.delete('page');
+      } else {
+        url.searchParams.set('page', page);
+      }
+      url.searchParams.delete('villa');
+      window.history.pushState({}, '', url.pathname + url.search);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleJumpToFaq = () => {
-    if (currentPage !== 'home' && currentPage !== 'stays') {
-      setCurrentPage('home');
+    setMobileMenuOpen(false);
+    if (currentPage !== 'home' && currentPage !== 'stays' && currentPage !== 'the-vista') {
+      navigateTo('home');
       setTimeout(() => {
         document.getElementById('faq')?.scrollIntoView({ behavior: 'smooth' });
-      }, 60);
+      }, 80);
     } else {
       document.getElementById('faq')?.scrollIntoView({ behavior: 'smooth' });
     }
@@ -200,7 +319,9 @@ function TabergFallsWebsite() {
         villaSlug: reservation.villaSlug,
         checkIn: reservation.checkIn,
         checkOut: reservation.checkOut,
-        status: 'confirmed',
+        status: reservation.status === 'pending' ? 'pending' : 'confirmed',
+        source: 'guest_booking',
+        note: '',
       },
     ]);
   };
@@ -212,18 +333,65 @@ function TabergFallsWebsite() {
     setAvailabilityBlocks((prev) => prev.filter((b) => b.reservationId !== reservationId));
   };
 
+  const handleAdminReservationStatusChanged = (
+    reservationId: string,
+    status: ReservationStatus
+  ) => {
+    setMyReservations((prev) =>
+      prev.map((r) => (r.id === reservationId ? { ...r, status } : r))
+    );
+    if (status === 'confirmed') {
+      setAvailabilityBlocks((prev) =>
+        prev.map((b) =>
+          b.reservationId === reservationId ? { ...b, status: 'confirmed' } : b
+        )
+      );
+    } else if (status === 'declined' || status === 'cancelled') {
+      setAvailabilityBlocks((prev) =>
+        prev.filter((b) => b.reservationId !== reservationId)
+      );
+    }
+  };
+
+  const handleManualHoldCreated = (block: AvailabilityBlock) => {
+    setAvailabilityBlocks((prev) => [block, ...prev]);
+  };
+
+  const handleManualHoldReleased = (blockId: string) => {
+    setAvailabilityBlocks((prev) => prev.filter((b) => b.id !== blockId));
+  };
+
   const handleUpdatedNote = (reservationId: string, specialRequests: string) => {
     setMyReservations((prev) =>
       prev.map((r) => (r.id === reservationId ? { ...r, specialRequests } : r))
     );
   };
 
-  const activeBookingsCount = myReservations.filter((r) => r.status === 'confirmed').length;
+  const activeBookingsCount = myReservations.filter(
+    (r) => r.status === 'confirmed' || r.status === 'pending'
+  ).length;
 
   return (
     <div className="min-h-screen bg-[#151A14] text-[#F5F1E8] flex flex-col">
+      {gmpQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
       {/* Top Bar Contract: Strict 1-row, 3-zone header */}
-      <header className="sticky top-0 z-40 bg-[#161616]/85 backdrop-blur-md border-b border-white/20">
+      <header className="sticky top-0 z-40 bg-[#161616]/90 backdrop-blur-md border-b border-white/20">
         <div className="max-w-[1120px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Official Tàberg Falls Logo */}
           <button
@@ -241,6 +409,15 @@ function TabergFallsWebsite() {
 
           {/* Zone 2: 5 Clean Single-Line Website Nav Links */}
           <nav className="hidden md:flex items-center gap-7 text-sm text-[#F5F1E8]">
+            <button
+              type="button"
+              onClick={() => navigateTo('the-vista')}
+              className={`hover:opacity-75 transition-opacity whitespace-nowrap shrink-0 cursor-pointer ${
+                currentPage === 'the-vista' ? 'text-[#D3A976]' : ''
+              }`}
+            >
+              The Vista
+            </button>
             <button
               type="button"
               onClick={() => navigateTo('stays')}
@@ -270,13 +447,6 @@ function TabergFallsWebsite() {
             </button>
             <button
               type="button"
-              onClick={handleJumpToFaq}
-              className="hover:opacity-75 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              FAQ
-            </button>
-            <button
-              type="button"
               onClick={() => setBookingsOpen(true)}
               className="hover:opacity-75 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -284,21 +454,86 @@ function TabergFallsWebsite() {
             </button>
           </nav>
 
-          {/* Zone 3: 1 Primary Action Button */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: 1 Primary Action Button (+ compact mobile drawer trigger) */}
+          <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => navigateTo('stays')}
-              className="px-6 py-2 bg-[#1F2A1F] text-[#F5F1E8] text-sm font-medium border border-white/15 rounded-full hover:bg-[#2E3D2E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-5 py-2 bg-[#1F2A1F] text-[#F5F1E8] text-sm font-medium border border-white/20 hover:bg-[#2E3D2E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Reserve Your Stay
             </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-expanded={mobileMenuOpen}
+              aria-label="Toggle site menu"
+              className="md:hidden w-9 h-9 flex items-center justify-center border border-white/20 bg-[#1F2A1F] text-[#F5F1E8] cursor-pointer"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
           </div>
         </div>
+
+        {/* Mobile Navigation Drawer */}
+        {mobileMenuOpen && (
+          <div className="md:hidden border-t border-white/15 bg-[#151A14] px-6 py-4 space-y-2 text-sm">
+            {(
+              [
+                { id: 'home', label: 'Home' },
+                { id: 'the-vista', label: 'The Vista (Signature Villa)' },
+                { id: 'stays', label: 'All 6 Stays' },
+                { id: 'experiences', label: 'Local Favorites' },
+                { id: 'about', label: 'About Us & Map' },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateTo(item.id)}
+                className={`block w-full text-left py-2 border-b border-white/10 cursor-pointer ${
+                  currentPage === item.id ? 'text-[#D3A976] font-medium' : 'text-[#F5F1E8]'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={handleJumpToFaq}
+              className="block w-full text-left py-2 border-b border-white/10 text-[#F5F1E8] cursor-pointer"
+            >
+              FAQ
+            </button>
+            <div className="pt-2 flex items-center justify-between gap-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setBookingsOpen(true);
+                }}
+                className="text-[#D3A976] font-medium cursor-pointer"
+              >
+                My Bookings{activeBookingsCount > 0 ? ` (${activeBookingsCount})` : ''}
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('admin')}
+                className="text-xs text-[#A9B0A6] hover:text-white cursor-pointer"
+              >
+                Host Console
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Active Website Page */}
-      <main className={`flex-1 ${currentPage !== 'home' ? 'tf-forest-canvas' : ''}`}>
+      <main
+        className={`flex-1 ${
+          currentPage !== 'home' && currentPage !== 'the-vista' ? 'tf-forest-canvas' : ''
+        }`}
+      >
         {currentPage === 'home' && (
           <HomePage
             todayStr={todayStr}
@@ -313,6 +548,22 @@ function TabergFallsWebsite() {
             onGuestsChange={setGuests}
             onSelectVilla={(v) => setSelectedVilla(v)}
             onNavigate={(page) => navigateTo(page)}
+          />
+        )}
+
+        {currentPage === 'the-vista' && (
+          <VistaLandingPage
+            checkIn={checkIn}
+            checkOut={checkOut}
+            guests={guests}
+            availabilityBlocks={availabilityBlocks}
+            onChangeDates={(ci, co) => {
+              setCheckIn(ci);
+              setCheckOut(co);
+            }}
+            onGuestsChange={setGuests}
+            onReserveVista={(v) => setSelectedVilla(v)}
+            onBrowseAllStays={() => navigateTo('stays')}
           />
         )}
 
@@ -333,6 +584,7 @@ function TabergFallsWebsite() {
             onStartOver={handleStartOver}
             onSelectVilla={(v) => setSelectedVilla(v)}
             onOpenMyBookings={() => setBookingsOpen(true)}
+            onExploreVista={() => navigateTo('the-vista')}
           />
         )}
 
@@ -342,6 +594,19 @@ function TabergFallsWebsite() {
 
         {currentPage === 'about' && (
           <AboutPage onGoToStays={() => navigateTo('stays')} />
+        )}
+
+        {currentPage === 'admin' && (
+          <AdminDashboardPage
+            user={user}
+            availabilityBlocks={availabilityBlocks}
+            onRefreshAvailability={loadAvailability}
+            onReservationStatusChanged={handleAdminReservationStatusChanged}
+            onManualHoldCreated={handleManualHoldCreated}
+            onManualHoldReleased={handleManualHoldReleased}
+            onOpenVistaLanding={() => navigateTo('the-vista')}
+            onBackToSite={() => navigateTo('home')}
+          />
         )}
       </main>
 
@@ -377,6 +642,15 @@ function TabergFallsWebsite() {
                   className="hover:text-[#D4B787] transition-colors cursor-pointer"
                 >
                   Home
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('the-vista')}
+                  className="hover:text-[#D4B787] transition-colors cursor-pointer"
+                >
+                  The Vista Flagship
                 </button>
               </li>
               <li>
@@ -422,6 +696,15 @@ function TabergFallsWebsite() {
                   className="hover:text-[#D4B787] transition-colors cursor-pointer"
                 >
                   My Bookings
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('admin')}
+                  className="hover:text-[#D4B787] transition-colors cursor-pointer"
+                >
+                  Host Console
                 </button>
               </li>
               {user && (
@@ -500,6 +783,10 @@ function TabergFallsWebsite() {
         onClose={() => setBookingsOpen(false)}
         onCancelled={handleReservationCancelled}
         onUpdatedNote={handleUpdatedNote}
+        onOpenAdmin={() => {
+          setBookingsOpen(false);
+          navigateTo('admin');
+        }}
       />
     </div>
   );

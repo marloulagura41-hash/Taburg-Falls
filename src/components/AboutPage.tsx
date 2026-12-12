@@ -1,5 +1,7 @@
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
+import { DRIVE_TIMES } from '../data/siteContent';
+import { TabergLocationMap } from './TabergLocationMap';
 import { VillaImage } from './VillaImage';
 
 interface AboutPageProps {
@@ -72,6 +74,34 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onGoToStays }) => {
           </div>
         </div>
       </div>
+
+      {/* Location & Interactive Google Map */}
+      <section className="pt-12 border-t border-white/15 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div className="lg:col-span-5 space-y-4">
+          <div className="text-xs tracking-[0.18em] text-[#D4B787]">
+            Location &amp; Directions
+          </div>
+          <h2 className="font-display text-3xl sm:text-4xl font-normal text-[#F5F1E8]">
+            Located in Tàberg &amp; Annsville, NY
+          </h2>
+          <p className="text-[15px] font-light text-[#D5DAD2] leading-relaxed">
+            Perched above East Branch Fish Creek in Oneida County—right at the edge of the Adirondack foothills, minutes from Delta Lake and Pixley Falls.
+          </p>
+          <div className="grid grid-cols-2 gap-4 pt-4 border-t border-white/10">
+            {DRIVE_TIMES.map((item) => (
+              <div key={item.label}>
+                <div className="text-xs text-[#A9B0A6]">{item.label}</div>
+                <div className="font-mono-tabular text-base font-medium text-[#D3A976] mt-0.5">
+                  {item.value}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="lg:col-span-7">
+          <TabergLocationMap compact />
+        </div>
+      </section>
 
       {/* Plan Your Stay Banner */}
       <div className="relative overflow-hidden border border-white/15 bg-[#1F2A1F]">

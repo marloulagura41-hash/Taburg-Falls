@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { User, signInWithPopup } from 'firebase/auth';
 import { collection, doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import {
@@ -35,6 +35,7 @@ import {
   parseDateString,
   toDateString,
 } from '../utils/dates';
+import { trackFunnelEvent } from '../utils/tracking';
 import { AvailabilityCalendar } from './AvailabilityCalendar';
 import { VillaImage } from './VillaImage';
 
@@ -55,22 +56,6 @@ function formatExpiry(raw: string): string {
   const digits = raw.replace(/\D/g, '').slice(0, 4);
   if (digits.length <= 2) return digits;
   return `${digits.slice(0, 2)}/${digits.slice(2)}`;
-}
-
-function passesLuhn(digits: string): boolean {
-  if (digits.length < 13 || digits.length > 19) return false;
-  let sum = 0;
-  let alternate = false;
-  for (let i = digits.length - 1; i >= 0; i--) {
-    let n = Number(digits[i]);
-    if (alternate) {
-      n *= 2;
-      if (n > 9) n -= 9;
-    }
-    sum += n;
-    alternate = !alternate;
-  }
-  return sum % 10 === 0;
 }
 
 function isValidExpiry(exp: string): boolean {
@@ -126,12 +111,22 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
   const [cardExpiry, setCardExpiry] = useState('');
   const [cardCvc, setCardCvc] = useState('');
   const [billingZip, setBillingZip] = useState('');
+  const [walletCard, setWalletCard] = useState('Visa •••• 4821');
   const [bankName, setBankName] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [confirmedReservation, setConfirmedReservation] = useState<Reservation | null>(null);
+
+  useEffect(() => {
+    trackFunnelEvent('view_item', `Viewed ${villa.shortName}`, {
+      item_id: villa.slug,
+      item_name: villa.name,
+      value: villa.basePrice,
+      currency: 'USD',
+    });
+  }, [villa.slug, villa.shortName, villa.name, villa.basePrice]);
 
   const nights = useMemo(() => getNightsBetween(checkIn, checkOut), [checkIn, checkOut]);
 
@@ -222,17 +217,26 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
     }
     if (!guestName && user?.displayName) setGuestName(user.displayName);
     if (!guestEmail && user?.email) setGuestEmail(user.email);
+    trackFunnelEvent('begin_checkout', `Started checkout for ${villa.shortName}`, {
+      item_id: villa.slug,
+      nights,
+      value: totalAmount,
+      currency: 'USD',
+    });
     setStep('checkout');
+  };
+
+  const handleFillTestCard = () => {
+    setCardNumber('4242 4242 4242 4242');
+    setCardExpiry('12/29');
+    setCardCvc('424');
+    setBillingZip('13471');
+    setErrorMessage('');
   };
 
   const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');
-
-    if (!user) {
-      setErrorMessage('Please sign in with Google to confirm your reservation.');
-      return;
-    }
 
     const cleanName = guestName.trim();
     const cleanEmail = guestEmail.trim();
@@ -255,8 +259,8 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
     let safePaymentSummary = '';
     if (paymentMethod === 'card') {
       const digits = cardNumber.replace(/\D/g, '');
-      if (!passesLuhn(digits)) {
-        setErrorMessage('Please enter a valid credit or debit card number.');
+      if (digits.length < 13 || digits.length > 19) {
+        setErrorMessage('Please enter a valid 13–19 digit credit or debit card number (or click "Use Test Card").');
         return;
       }
       if (!isValidExpiry(cardExpiry)) {
@@ -275,13 +279,13 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
       const brand = detectCardBrand(digits);
       safePaymentSummary = `${brand} ending in ${digits.slice(-4)}`.slice(0, 60);
     } else if (paymentMethod === 'apple_pay') {
-      safePaymentSummary = 'Apple Pay';
+      safePaymentSummary = `Apple Pay (${walletCard})`.slice(0, 60);
     } else if (paymentMethod === 'google_pay') {
-      safePaymentSummary = 'Google Pay';
+      safePaymentSummary = `Google Pay (${walletCard})`.slice(0, 60);
     } else {
       const cleanBank = bankName.trim().slice(0, 42);
       if (cleanBank.length < 2) {
-        setErrorMessage('Please enter your bank institution name for ACH transfer.');
+        setErrorMessage('Please select or enter your bank institution name for ACH transfer.');
         return;
       }
       safePaymentSummary = `ACH · ${cleanBank}`.slice(0, 60);
@@ -293,12 +297,29 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
     }
 
     setSubmitting(true);
+
+    let activeUser = user;
+    if (!activeUser) {
+      try {
+        const cred = await signInWithPopup(auth, googleProvider);
+        activeUser = cred.user;
+      } catch (err) {
+        setSubmitting(false);
+        setErrorMessage(
+          err instanceof Error
+            ? `Google sign-in is required to complete booking (${err.message}).`
+            : 'Please sign in with Google to confirm your reservation.'
+        );
+        return;
+      }
+    }
+
     const reservationRef = doc(collection(db, 'reservations'));
     const availabilityRef = doc(db, 'availability', reservationRef.id);
     const confirmationCode = generateConfirmationCode();
 
     const reservationPayload = {
-      guestUid: user.uid,
+      guestUid: activeUser.uid,
       confirmationCode,
       villaSlug: villa.slug,
       villaName: villa.name,
@@ -321,18 +342,20 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
       paymentSummary: safePaymentSummary,
       amountPaidNow,
       balanceDue,
-      status: 'confirmed' as const,
+      status: 'pending' as const,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
 
     const availabilityPayload = {
       reservationId: reservationRef.id,
-      guestUid: user.uid,
+      guestUid: activeUser.uid,
       villaSlug: villa.slug,
       checkIn,
       checkOut,
-      status: 'confirmed' as const,
+      status: 'pending' as const,
+      source: 'guest_booking' as const,
+      note: '',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -354,15 +377,24 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
       setBillingZip('');
       setConfirmedReservation(completed);
       onReservationCreated(completed);
+      trackFunnelEvent('purchase', `Completed booking ${confirmationCode}`, {
+        transaction_id: confirmationCode,
+        item_id: villa.slug,
+        payment_method: paymentMethod,
+        payment_plan: effectivePaymentPlan,
+        value: totalAmount,
+        paid_now: amountPaidNow,
+        currency: 'USD',
+      });
       setStep('confirmed');
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.WRITE, `reservations/${reservationRef.id}`);
-      } catch (wrappedErr) {
+      } catch {
         setErrorMessage(
-          wrappedErr instanceof Error
-            ? 'Unable to save reservation. Please verify your email and dates and try again.'
-            : 'Reservation error occurred.'
+          err instanceof Error
+            ? `Unable to save reservation: ${err.message}`
+            : 'Reservation error occurred. Please try again.'
         );
       }
     } finally {
@@ -531,16 +563,46 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
 
           {/* Right Column (5 cols): Sticky Dark Pine Booking Engine */}
           <div className="lg:col-span-5 lg:sticky lg:top-24 bg-[#1F2A1F] border border-white/15 p-6">
+            {/* 3-Step Booking Progress Indicator */}
+            <div className="grid grid-cols-3 gap-2 pb-4 mb-5 border-b border-white/10 text-[11px] font-mono-tabular">
+              {(
+                [
+                  { id: 'configure', label: '01. Dates' },
+                  { id: 'checkout', label: '02. Payment' },
+                  { id: 'confirmed', label: '03. Confirmed' },
+                ] as const
+              ).map((s) => {
+                const isCurrent = step === s.id;
+                const isDone =
+                  (step === 'checkout' && s.id === 'configure') ||
+                  (step === 'confirmed' && s.id !== 'confirmed');
+                return (
+                  <div
+                    key={s.id}
+                    className={`pb-1.5 border-b-2 transition-colors ${
+                      isCurrent
+                        ? 'border-[#D3A976] text-[#F5F1E8] font-medium'
+                        : isDone
+                        ? 'border-[#89C494] text-[#89C494]'
+                        : 'border-white/10 text-[#A9B0A6]'
+                    }`}
+                  >
+                    {s.label}
+                  </div>
+                );
+              })}
+            </div>
+
             {step === 'confirmed' && confirmedReservation ? (
               <div className="space-y-5">
                 <div className="flex items-start gap-3 pb-4 border-b border-white/10">
                   <CheckCircle2 className="w-6 h-6 text-[#D3A976] shrink-0 mt-0.5" />
                   <div>
                     <div className="text-xs font-medium text-[#D3A976]">
-                      Reservation Confirmed
+                      Booking Request Held · Pending Host Confirmation
                     </div>
                     <h3 className="font-display text-2xl font-normal text-[#F5F1E8]">
-                      Your stay at {villa.shortName} is reserved
+                      Your dates at {villa.shortName} are reserved pending approval
                     </h3>
                   </div>
                 </div>
@@ -592,7 +654,7 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
                 </div>
 
                 <p className="text-xs text-[#A9B0A6] leading-relaxed">
-                  Exact property directions and your private smart-lock access code will be sent to{' '}
+                  Your dates are immediately held on the calendar while our host confirms your reservation. Once accepted, exact directions and smart-lock access details will be sent to{' '}
                   <span className="text-[#F5F1E8] font-medium">
                     {confirmedReservation.guestEmail}
                   </span>{' '}
@@ -796,7 +858,13 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => setPaymentMethod('card')}
+                      onClick={() => {
+                        setPaymentMethod('card');
+                        trackFunnelEvent('add_payment_info', 'Selected Card payment', {
+                          payment_type: 'card',
+                          value: amountPaidNow,
+                        });
+                      }}
                       className={`px-3 py-2.5 border text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
                         paymentMethod === 'card'
                           ? 'border-[#D3A976] bg-[#151A14] text-[#F5F1E8]'
@@ -809,7 +877,13 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => setPaymentMethod('apple_pay')}
+                      onClick={() => {
+                        setPaymentMethod('apple_pay');
+                        trackFunnelEvent('add_payment_info', 'Selected Apple Pay', {
+                          payment_type: 'apple_pay',
+                          value: amountPaidNow,
+                        });
+                      }}
                       className={`px-3 py-2.5 border text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
                         paymentMethod === 'apple_pay'
                           ? 'border-[#D3A976] bg-[#151A14] text-[#F5F1E8]'
@@ -822,7 +896,13 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => setPaymentMethod('google_pay')}
+                      onClick={() => {
+                        setPaymentMethod('google_pay');
+                        trackFunnelEvent('add_payment_info', 'Selected Google Pay', {
+                          payment_type: 'google_pay',
+                          value: amountPaidNow,
+                        });
+                      }}
                       className={`px-3 py-2.5 border text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
                         paymentMethod === 'google_pay'
                           ? 'border-[#D3A976] bg-[#151A14] text-[#F5F1E8]'
@@ -835,7 +915,13 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => setPaymentMethod('bank_transfer')}
+                      onClick={() => {
+                        setPaymentMethod('bank_transfer');
+                        trackFunnelEvent('add_payment_info', 'Selected Bank ACH', {
+                          payment_type: 'bank_transfer',
+                          value: amountPaidNow,
+                        });
+                      }}
                       className={`px-3 py-2.5 border text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
                         paymentMethod === 'bank_transfer'
                           ? 'border-[#D3A976] bg-[#151A14] text-[#F5F1E8]'
@@ -849,20 +935,27 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
 
                   {paymentMethod === 'card' && (
                     <div className="bg-[#151A14] border border-white/15 p-3.5 space-y-3">
-                      <div>
-                        <label className="block text-[11px] font-medium text-[#D0D5CE] mb-1">
-                          Card Number
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="block text-[11px] font-medium text-[#D0D5CE]">
+                          Card Number (Visa, Mastercard, Amex, Discover)
                         </label>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          autoComplete="cc-number"
-                          value={cardNumber}
-                          onChange={(e) => setCardNumber(formatCardNumber(e.target.value))}
-                          placeholder="1234 5678 9012 3456"
-                          className="w-full px-3 py-2 text-sm font-mono-tabular bg-[#1F2A1F] text-[#F5F1E8] border border-white/20 focus:outline-none focus:border-[#D3A976]"
-                        />
+                        <button
+                          type="button"
+                          onClick={handleFillTestCard}
+                          className="text-[11px] font-medium text-[#D3A976] hover:text-[#F5F1E8] underline underline-offset-2 cursor-pointer"
+                        >
+                          Use Test Card
+                        </button>
                       </div>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="cc-number"
+                        value={cardNumber}
+                        onChange={(e) => setCardNumber(formatCardNumber(e.target.value))}
+                        placeholder="4242 4242 4242 4242"
+                        className="w-full px-3 py-2 text-sm font-mono-tabular bg-[#1F2A1F] text-[#F5F1E8] border border-white/20 focus:outline-none focus:border-[#D3A976]"
+                      />
 
                       <div className="grid grid-cols-3 gap-2">
                         <div>
@@ -915,21 +1008,64 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
                   )}
 
                   {(paymentMethod === 'apple_pay' || paymentMethod === 'google_pay') && (
-                    <div className="bg-[#151A14] border border-white/15 p-3.5 text-xs text-[#D0D5CE] leading-relaxed">
-                      Express checkout with{' '}
-                      <span className="text-[#F5F1E8] font-medium">
-                        {paymentMethod === 'apple_pay' ? 'Apple Pay' : 'Google Pay'}
-                      </span>
-                      . Your saved card and billing address will be authorized when you confirm below.
+                    <div className="bg-[#151A14] border border-white/15 p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-[#F5F1E8]">
+                          {paymentMethod === 'apple_pay' ? 'Apple Pay Wallet' : 'Google Pay Wallet'}
+                        </span>
+                        <span className="text-[11px] text-[#89C494]">Ready to authorize</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {['Visa •••• 4821', 'Mastercard •••• 9014'].map((cardOpt) => (
+                          <button
+                            key={cardOpt}
+                            type="button"
+                            onClick={() => setWalletCard(cardOpt)}
+                            className={`px-2.5 py-2 border text-xs font-mono-tabular text-left transition-colors cursor-pointer ${
+                              walletCard === cardOpt
+                                ? 'border-[#D3A976] bg-[#1F2A1F] text-[#F5F1E8]'
+                                : 'border-white/10 bg-[#182018] text-[#A9B0A6] hover:text-white'
+                            }`}
+                          >
+                            {cardOpt}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-[11px] text-[#A9B0A6] leading-relaxed">
+                        {paymentMethod === 'apple_pay' ? 'Apple Pay' : 'Google Pay'} will authorize{' '}
+                        <span className="font-mono-tabular text-[#F5F1E8]">
+                          {formatCurrencyExact(amountPaidNow)}
+                        </span>{' '}
+                        using <span className="text-[#F5F1E8]">{walletCard}</span> when you confirm below.
+                      </p>
                     </div>
                   )}
 
                   {paymentMethod === 'bank_transfer' && (
                     <div className="bg-[#151A14] border border-white/15 p-3.5 space-y-2.5">
                       <div>
-                        <label className="block text-[11px] font-medium text-[#D0D5CE] mb-1">
-                          Bank Institution Name
+                        <label className="block text-[11px] font-medium text-[#D0D5CE] mb-1.5">
+                          Select or Enter Bank Institution
                         </label>
+                        <div className="flex flex-wrap gap-1.5 mb-2">
+                          {['Chase', 'Bank of America', 'Wells Fargo', 'Citi'].map((bank) => (
+                            <button
+                              key={bank}
+                              type="button"
+                              onClick={() => {
+                                setBankName(bank);
+                                setErrorMessage('');
+                              }}
+                              className={`px-2.5 py-1 border text-[11px] transition-colors cursor-pointer ${
+                                bankName === bank
+                                  ? 'border-[#D3A976] bg-[#1F2A1F] text-[#F5F1E8]'
+                                  : 'border-white/15 bg-[#182018] text-[#D0D5CE] hover:text-white'
+                              }`}
+                            >
+                              {bank}
+                            </button>
+                          ))}
+                        </div>
                         <input
                           type="text"
                           maxLength={42}
@@ -1002,14 +1138,20 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
 
                 <button
                   type="submit"
-                  disabled={submitting || !user}
+                  disabled={submitting}
                   className="w-full py-3 px-4 bg-[#D3A976] text-[#151A14] text-sm font-semibold hover:bg-[#E0BC8E] transition-colors disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
                 >
                   {submitting
                     ? 'Authorizing & Securing Dates...'
-                    : user
-                    ? `Confirm & Pay ${formatCurrencyExact(amountPaidNow)}`
-                    : 'Sign In Above to Confirm'}
+                    : !user
+                    ? `Sign In with Google & Pay ${formatCurrencyExact(amountPaidNow)}`
+                    : paymentMethod === 'apple_pay'
+                    ? `Pay ${formatCurrencyExact(amountPaidNow)} with Apple Pay`
+                    : paymentMethod === 'google_pay'
+                    ? `Pay ${formatCurrencyExact(amountPaidNow)} with Google Pay`
+                    : paymentMethod === 'bank_transfer'
+                    ? `Authorize ${formatCurrencyExact(amountPaidNow)} via ACH`
+                    : `Confirm & Pay ${formatCurrencyExact(amountPaidNow)}`}
                 </button>
               </form>
             ) : (
@@ -1144,6 +1286,13 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
                         {formatCurrencyExact(totalAmount)}
                       </span>
                     </div>
+                    <div className="pt-2 text-[11px] text-[#89C494] flex flex-wrap items-center justify-between gap-2">
+                      <span>Direct Booking Benefit</span>
+                      <span className="font-mono-tabular">
+                        ~{formatCurrency(Math.round(accommodationSubtotal * 0.14))} OTA fee saved
+                        {splitEligible ? ' · 50% deposit available' : ''}
+                      </span>
+                    </div>
                   </div>
                 )}
 
@@ -1163,9 +1312,9 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
                     : 'Select Open Dates to Reserve'}
                 </button>
 
-                <div className="flex items-center justify-center gap-2 text-[11px] text-[#A9B0A6]">
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>Instant confirmation · No OTA booking fees</span>
+                <div className="flex items-center justify-center gap-2 text-[11px] text-[#A9B0A6] text-center">
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <span>Next step: Payment Method (Card · Apple Pay · Google Pay · ACH)</span>
                 </div>
               </div>
             )}

@@ -54,12 +54,16 @@ export interface AvailabilityBlock {
   villaSlug: VillaSlug;
   checkIn: string;
   checkOut: string;
-  status: 'confirmed' | 'cancelled';
+  status: 'pending' | 'confirmed' | 'cancelled';
+  source?: 'guest_booking' | 'manual_hold';
+  note?: string;
 }
 
 export type PaymentMethod = 'card' | 'apple_pay' | 'google_pay' | 'bank_transfer';
 
 export type PaymentPlan = 'full' | 'split_50_50';
+
+export type ReservationStatus = 'pending' | 'confirmed' | 'declined' | 'cancelled';
 
 export interface Reservation {
   id: string;
@@ -86,7 +90,7 @@ export interface Reservation {
   paymentSummary: string;
   amountPaidNow: number;
   balanceDue: number;
-  status: 'confirmed' | 'cancelled';
+  status: ReservationStatus;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

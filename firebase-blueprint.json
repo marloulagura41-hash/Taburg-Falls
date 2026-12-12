@@ -133,7 +133,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["confirmed", "cancelled"],
+          "enum": ["pending", "confirmed", "declined", "cancelled"],
           "description": "Current reservation lifecycle status."
         },
         "createdAt": {
@@ -223,8 +223,18 @@
         },
         "status": {
           "type": "string",
-          "enum": ["confirmed", "cancelled"],
-          "description": "Block status; only confirmed blocks occupy calendar dates."
+          "enum": ["pending", "confirmed", "cancelled"],
+          "description": "Block status; pending and confirmed blocks occupy calendar dates."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["guest_booking", "manual_hold"],
+          "description": "Origin of the calendar hold: online guest booking or host manual reserve."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Non-PII reason label for manual host holds (e.g. Walk-in Guest, Maintenance)."
         },
         "createdAt": {
           "type": "string",

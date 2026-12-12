@@ -8,6 +8,7 @@
 5. `nights` MUST be `>= 2` and `<= 30`, `guests` MUST be `1` or `2` (adults-only property), `addons` MUST be bounded to `<= 6` items, and all timestamps (`createdAt`, `updatedAt`) MUST equal `request.time`.
 6. Document IDs MUST match `^[a-zA-Z0-9_-]+$` and be `<= 128` chars.
 7. Reservations MUST NEVER store raw card numbers or CVVs; only bounded payment metadata (`paymentMethod`, `paymentPlan`, masked `paymentSummary`, `amountPaidNow`, `balanceDue`) is permitted, and payment fields are immutable after creation.
+8. Only the verified host admin (`aduranteh@gmail.com` or UID in `/admins/{uid}`) may accept/decline pending reservations, list all guest reservations, or create/release standalone `manual_hold` calendar blocks.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads
 1. **Identity Spoofing on Create**: `{ ...validReservation, guestUid: "other-user-uid" }` -> `PERMISSION_DENIED`

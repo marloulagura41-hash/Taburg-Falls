@@ -4,8 +4,10 @@ import { DRIVE_TIMES, LOCAL_FAVORITES, TESTIMONIALS } from '../data/siteContent'
 import { VILLAS } from '../data/villas';
 import { AvailabilityBlock, Villa } from '../types/booking';
 import { isVillaAvailable } from '../utils/dates';
+import { trackFunnelEvent } from '../utils/tracking';
 import { FaqSection } from './FaqSection';
 import { SearchDateBar } from './SearchDateBar';
+import { TabergLocationMap } from './TabergLocationMap';
 import { VillaCard } from './VillaCard';
 import { VillaImage } from './VillaImage';
 
@@ -61,7 +63,7 @@ interface HomePageProps {
   onCheckOutChange: (val: string) => void;
   onGuestsChange: (val: number) => void;
   onSelectVilla: (villa: Villa) => void;
-  onNavigate: (page: 'home' | 'stays' | 'experiences' | 'about') => void;
+  onNavigate: (page: 'home' | 'stays' | 'experiences' | 'about' | 'the-vista') => void;
 }
 
 export const HomePage: React.FC<HomePageProps> = ({
@@ -164,7 +166,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           <ChevronRight className="w-5 h-5" />
         </button>
 
-        <div className="relative z-10 max-w-[1120px] w-full mx-auto px-6 pt-20 pb-24 text-center flex flex-col items-center">
+        <div className="relative z-10 max-w-[1120px] w-full mx-auto px-6 pt-20 pb-32 sm:pb-28 text-center flex flex-col items-center">
           <img
             src="/photos/hero-lockup-v2.svg"
             alt="Tàberg Falls Private Villas"
@@ -194,7 +196,14 @@ export const HomePage: React.FC<HomePageProps> = ({
             onCheckInChange={onCheckInChange}
             onCheckOutChange={onCheckOutChange}
             onGuestsChange={onGuestsChange}
-            onSearch={() => onNavigate('stays')}
+            onSearch={() => {
+              trackFunnelEvent('search', 'Hero date availability search', {
+                check_in: checkIn,
+                check_out: checkOut,
+                guests,
+              });
+              onNavigate('stays');
+            }}
             variant="hero"
           />
         </div>
@@ -304,14 +313,24 @@ export const HomePage: React.FC<HomePageProps> = ({
                   Choose your villa. Each designed for two.
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('stays')}
-                className="inline-flex items-center gap-2 text-sm font-medium text-[#D3A976] border-b border-[#D3A976]/60 pb-1 hover:text-[#F5F1E8] hover:border-[#F5F1E8] transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
-              >
-                <span>See all 6 Villas</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+              <div className="flex flex-wrap items-center gap-6 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('the-vista')}
+                  className="inline-flex items-center gap-2 text-sm font-medium text-[#F5F1E8] border-b border-white/30 pb-1 hover:text-[#D3A976] hover:border-[#D3A976] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>Explore The Vista</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('stays')}
+                  className="inline-flex items-center gap-2 text-sm font-medium text-[#D3A976] border-b border-[#D3A976]/60 pb-1 hover:text-[#F5F1E8] hover:border-[#F5F1E8] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>See all 6 Villas</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
@@ -358,12 +377,8 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-6 overflow-hidden border border-white/15 bg-[#121712]">
-              <VillaImage
-                src="/photos/site/topo-map.webp"
-                alt="Topographic map of Tàberg Falls in the Adirondack foothills, New York"
-                className="w-full h-auto object-cover"
-              />
+            <div className="lg:col-span-6">
+              <TabergLocationMap />
             </div>
           </section>
 

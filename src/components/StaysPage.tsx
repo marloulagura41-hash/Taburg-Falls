@@ -3,6 +3,7 @@ import { Calendar, RotateCcw } from 'lucide-react';
 import { VILLAS } from '../data/villas';
 import { AvailabilityBlock, Villa, VillaFilterCategory } from '../types/booking';
 import { formatDisplayDate, isVillaAvailable } from '../utils/dates';
+import { trackFunnelEvent } from '../utils/tracking';
 import { FaqSection } from './FaqSection';
 import { SearchDateBar } from './SearchDateBar';
 import { VillaCard } from './VillaCard';
@@ -23,6 +24,7 @@ interface StaysPageProps {
   onStartOver: () => void;
   onSelectVilla: (villa: Villa) => void;
   onOpenMyBookings: () => void;
+  onExploreVista: () => void;
 }
 
 export const StaysPage: React.FC<StaysPageProps> = ({
@@ -41,6 +43,7 @@ export const StaysPage: React.FC<StaysPageProps> = ({
   onStartOver,
   onSelectVilla,
   onOpenMyBookings,
+  onExploreVista,
 }) => {
   const [categoryFilter, setCategoryFilter] = useState<VillaFilterCategory>('all');
   const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc'>('featured');
@@ -109,9 +112,14 @@ export const StaysPage: React.FC<StaysPageProps> = ({
           onCheckInChange={onCheckInChange}
           onCheckOutChange={onCheckOutChange}
           onGuestsChange={onGuestsChange}
-          onSearch={() =>
-            document.getElementById('stays-grid')?.scrollIntoView({ behavior: 'smooth' })
-          }
+          onSearch={() => {
+            trackFunnelEvent('search', 'Stays page date search', {
+              check_in: checkIn,
+              check_out: checkOut,
+              guests,
+            });
+            document.getElementById('stays-grid')?.scrollIntoView({ behavior: 'smooth' });
+          }}
           variant="stays"
         />
       </section>
@@ -193,6 +201,14 @@ export const StaysPage: React.FC<StaysPageProps> = ({
             <option value="price-asc">Rate: Low to High</option>
             <option value="price-desc">Rate: High to Low</option>
           </select>
+
+          <button
+            type="button"
+            onClick={onExploreVista}
+            className="text-xs font-medium text-[#D3A976] border-b border-[#D3A976]/50 pb-0.5 hover:text-[#F5F1E8] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            The Vista Spotlight
+          </button>
 
           <button
             type="button"

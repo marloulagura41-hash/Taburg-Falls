@@ -27,6 +27,13 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'aduranteh@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
     function isValidVillaSlug(slug) {
       return slug in [
         'the-vista-at-taberg-falls',
@@ -56,6 +63,12 @@ service cloud.firestore {
         ]);
     }
 
+    function hasRequiredPaymentFields(data) {
+      return data.keys().hasAll([
+        'paymentMethod', 'paymentPlan', 'paymentSummary', 'amountPaidNow', 'balanceDue'
+      ]);
+    }
+
     function isValidReservation(data) {
       return data.keys().hasAll([
         'guestUid', 'confirmationCode', 'villaSlug', 'villaName',
@@ -63,7 +76,6 @@ service cloud.firestore {
         'guestName', 'guestEmail', 'guestPhone', 'specialRequests',
         'addons', 'nightlyRate', 'addonsTotal', 'taxAmount',
         'securityDeposit', 'totalAmount',
-        'paymentMethod', 'paymentPlan', 'paymentSummary', 'amountPaidNow', 'balanceDue',
         'status', 'createdAt', 'updatedAt'
       ]) &&
       data.keys().hasOnly([
@@ -94,12 +106,12 @@ service cloud.firestore {
       data.taxAmount is number && data.taxAmount >= 0 && data.taxAmount <= 10000 &&
       data.securityDeposit is number && data.securityDeposit >= 0 && data.securityDeposit <= 1000 &&
       data.totalAmount is number && data.totalAmount > 0 && data.totalAmount <= 100000 &&
-      data.paymentMethod in ['card', 'apple_pay', 'google_pay', 'bank_transfer'] &&
-      data.paymentPlan in ['full', 'split_50_50'] &&
-      data.paymentSummary is string && data.paymentSummary.size() >= 3 && data.paymentSummary.size() <= 60 &&
-      data.amountPaidNow is number && data.amountPaidNow > 0 && data.amountPaidNow <= data.totalAmount &&
-      data.balanceDue is number && data.balanceDue >= 0 && data.balanceDue <= data.totalAmount &&
-      data.status in ['confirmed', 'cancelled'] &&
+      (!('paymentMethod' in data) || data.paymentMethod in ['card', 'apple_pay', 'google_pay', 'bank_transfer']) &&
+      (!('paymentPlan' in data) || data.paymentPlan in ['full', 'split_50_50']) &&
+      (!('paymentSummary' in data) || (data.paymentSummary is string && data.paymentSummary.size() >= 3 && data.paymentSummary.size() <= 60)) &&
+      (!('amountPaidNow' in data) || (data.amountPaidNow is number && data.amountPaidNow > 0 && data.amountPaidNow <= data.totalAmount)) &&
+      (!('balanceDue' in data) || (data.balanceDue is number && data.balanceDue >= 0 && data.balanceDue <= data.totalAmount)) &&
+      data.status in ['pending', 'confirmed', 'declined', 'cancelled'] &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -109,7 +121,7 @@ service cloud.firestore {
         'reservationId', 'guestUid', 'villaSlug', 'checkIn', 'checkOut', 'status', 'createdAt', 'updatedAt'
       ]) &&
       data.keys().hasOnly([
-        'reservationId', 'guestUid', 'villaSlug', 'checkIn', 'checkOut', 'status', 'createdAt', 'updatedAt'
+        'reservationId', 'guestUid', 'villaSlug', 'checkIn', 'checkOut', 'status', 'source', 'note', 'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.reservationId) &&
       isValidId(data.guestUid) &&
@@ -117,20 +129,32 @@ service cloud.firestore {
       isValidDateString(data.checkIn) &&
       isValidDateString(data.checkOut) &&
       data.checkIn < data.checkOut &&
-      data.status in ['confirmed', 'cancelled'] &&
+      data.status in ['pending', 'confirmed', 'cancelled'] &&
+      (!('source' in data) || data.source in ['guest_booking', 'manual_hold']) &&
+      (!('note' in data) || (data.note is string && data.note.size() <= 120)) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
 
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && request.auth.uid == adminUid;
+      allow list, create, update, delete: if false;
+    }
+
     match /reservations/{reservationId} {
-      allow get: if isSignedIn() && isValidId(reservationId) && existing().guestUid == request.auth.uid;
-      allow list: if isSignedIn() && resource.data.guestUid == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(reservationId) && (
+        existing().guestUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.guestUid == request.auth.uid || isAdmin()
+      );
 
       allow create: if isVerifiedUser() &&
         isValidId(reservationId) &&
         isValidReservation(incoming()) &&
+        hasRequiredPaymentFields(incoming()) &&
         incoming().guestUid == request.auth.uid &&
-        incoming().status == 'confirmed' &&
+        incoming().status == 'pending' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         existsAfter(/databases/$(database)/documents/availability/$(reservationId)) &&
@@ -139,13 +163,12 @@ service cloud.firestore {
         getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.villaSlug == incoming().villaSlug &&
         getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.checkIn == incoming().checkIn &&
         getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.checkOut == incoming().checkOut &&
-        getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.status == 'confirmed';
+        getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.status == 'pending';
 
       allow update: if isVerifiedUser() &&
         isValidId(reservationId) &&
         isValidReservation(incoming()) &&
-        existing().guestUid == request.auth.uid &&
-        existing().status == 'confirmed' &&
+        existing().status in ['pending', 'confirmed'] &&
         incoming().guestUid == existing().guestUid &&
         incoming().confirmationCode == existing().confirmationCode &&
         incoming().villaSlug == existing().villaSlug &&
@@ -159,23 +182,50 @@ service cloud.firestore {
         incoming().taxAmount == existing().taxAmount &&
         incoming().securityDeposit == existing().securityDeposit &&
         incoming().totalAmount == existing().totalAmount &&
-        incoming().paymentMethod == existing().paymentMethod &&
-        incoming().paymentPlan == existing().paymentPlan &&
-        incoming().paymentSummary == existing().paymentSummary &&
-        incoming().amountPaidNow == existing().amountPaidNow &&
-        incoming().balanceDue == existing().balanceDue &&
+        (!('paymentMethod' in existing()) || incoming().paymentMethod == existing().paymentMethod) &&
+        (!('paymentPlan' in existing()) || incoming().paymentPlan == existing().paymentPlan) &&
+        (!('paymentSummary' in existing()) || incoming().paymentSummary == existing().paymentSummary) &&
+        (!('amountPaidNow' in existing()) || incoming().amountPaidNow == existing().amountPaidNow) &&
+        (!('balanceDue' in existing()) || incoming().balanceDue == existing().balanceDue) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          // Action 1: Guest cancels confirmed reservation (must atomically cancel availability block)
+          // Action 1: Guest cancels own pending/confirmed reservation
           (
+            existing().guestUid == request.auth.uid &&
             incoming().status == 'cancelled' &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
-            getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.status == 'cancelled'
+            (!exists(/databases/$(database)/documents/availability/$(reservationId)) || getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.status == 'cancelled')
           ) ||
           // Action 2: Guest updates contact phone or arrival requests
           (
-            incoming().status == 'confirmed' &&
+            existing().guestUid == request.auth.uid &&
+            incoming().status == existing().status &&
             incoming().diff(existing()).affectedKeys().hasOnly(['guestPhone', 'specialRequests', 'updatedAt'])
+          ) ||
+          // Action 3: Host Admin accepts/confirms pending reservation
+          (
+            isAdmin() &&
+            existing().status == 'pending' &&
+            incoming().status == 'confirmed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+            existsAfter(/databases/$(database)/documents/availability/$(reservationId)) &&
+            getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.status == 'confirmed'
+          ) ||
+          // Action 4: Host Admin declines pending reservation and frees calendar dates
+          (
+            isAdmin() &&
+            existing().status == 'pending' &&
+            incoming().status == 'declined' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+            (!exists(/databases/$(database)/documents/availability/$(reservationId)) || getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.status == 'cancelled')
+          ) ||
+          // Action 5: Host Admin cancels confirmed reservation and frees calendar dates
+          (
+            isAdmin() &&
+            existing().status == 'confirmed' &&
+            incoming().status == 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+            (!exists(/databases/$(database)/documents/availability/$(reservationId)) || getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.status == 'cancelled')
           )
         );
 
@@ -183,28 +233,39 @@ service cloud.firestore {
     }
 
     match /availability/{blockId} {
-      // Only confirmed blocks are publicly readable (zero PII stored in availability)
+      // Pending and confirmed blocks are publicly readable (zero PII stored in availability)
       allow get: if isValidId(blockId) && (
-        existing().status == 'confirmed' ||
+        existing().status in ['pending', 'confirmed'] ||
+        isAdmin() ||
         (isSignedIn() && existing().guestUid == request.auth.uid)
       );
-      allow list: if resource.data.status == 'confirmed';
+      allow list: if resource.data.status in ['pending', 'confirmed'] || isAdmin();
 
       allow create: if isVerifiedUser() &&
         isValidId(blockId) &&
         isValidAvailabilityBlock(incoming()) &&
         incoming().reservationId == blockId &&
         incoming().guestUid == request.auth.uid &&
-        incoming().status == 'confirmed' &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        existsAfter(/databases/$(database)/documents/reservations/$(blockId));
+        incoming().updatedAt == request.time && (
+          // Guest booking creates matching pending block atomically with reservation
+          (
+            incoming().status == 'pending' &&
+            (!('source' in incoming()) || incoming().source == 'guest_booking') &&
+            existsAfter(/databases/$(database)/documents/reservations/$(blockId))
+          ) ||
+          // Host Admin creates standalone manual hold block
+          (
+            isAdmin() &&
+            incoming().status == 'confirmed' &&
+            incoming().source == 'manual_hold'
+          )
+        );
 
       allow update: if isVerifiedUser() &&
         isValidId(blockId) &&
         isValidAvailabilityBlock(incoming()) &&
-        existing().guestUid == request.auth.uid &&
-        existing().status == 'confirmed' &&
+        (existing().status in ['pending', 'confirmed'] || (isAdmin() && incoming().status == 'cancelled')) &&
         incoming().reservationId == existing().reservationId &&
         incoming().guestUid == existing().guestUid &&
         incoming().villaSlug == existing().villaSlug &&
@@ -212,9 +273,34 @@ service cloud.firestore {
         incoming().checkOut == existing().checkOut &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().status == 'cancelled' &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
-        getAfter(/databases/$(database)/documents/reservations/$(blockId)).data.status == 'cancelled';
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) && (
+          // Action 1: Guest cancels own stay
+          (
+            existing().guestUid == request.auth.uid &&
+            incoming().status == 'cancelled' &&
+            getAfter(/databases/$(database)/documents/reservations/$(blockId)).data.status == 'cancelled'
+          ) ||
+          // Action 2: Host Admin accepts pending reservation
+          (
+            isAdmin() &&
+            existing().status == 'pending' &&
+            incoming().status == 'confirmed' &&
+            getAfter(/databases/$(database)/documents/reservations/$(blockId)).data.status == 'confirmed'
+          ) ||
+          // Action 3: Host Admin declines or cancels reservation
+          (
+            isAdmin() &&
+            incoming().status == 'cancelled' &&
+            (!('source' in existing()) || existing().source == 'guest_booking') &&
+            getAfter(/databases/$(database)/documents/reservations/$(blockId)).data.status in ['declined', 'cancelled']
+          ) ||
+          // Action 4: Host Admin releases a manual date hold
+          (
+            isAdmin() &&
+            incoming().status == 'cancelled' &&
+            existing().source == 'manual_hold'
+          )
+        );
 
       allow delete: if false;
     }

@@ -19,10 +19,10 @@ export const FaqSection: React.FC = () => {
   return (
     <section
       id="faq"
-      className="mt-20 pt-16 border-t border-white/15"
+      className="mt-14 sm:mt-20 pt-12 sm:pt-16 border-t border-white/15"
       aria-labelledby="faq-heading"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 items-start">
         {/* Left: Editorial Header & Category Selector */}
         <div className="lg:col-span-5 space-y-6">
           <div>
@@ -85,9 +85,9 @@ export const FaqSection: React.FC = () => {
                   type="button"
                   aria-expanded={isOpen}
                   onClick={() => setOpenKey(isOpen ? '' : key)}
-                  className="w-full px-6 py-5 flex items-center justify-between gap-4 text-left cursor-pointer"
+                  className="w-full px-4 sm:px-6 py-4 sm:py-5 flex items-center justify-between gap-4 text-left cursor-pointer"
                 >
-                  <span className="font-display text-xl font-normal text-[#F5F1E8] leading-snug">
+                  <span className="font-display text-lg sm:text-xl font-normal text-[#F5F1E8] leading-snug">
                     {item.question}
                   </span>
                   <ChevronDown
@@ -97,7 +97,7 @@ export const FaqSection: React.FC = () => {
                   />
                 </button>
                 {isOpen && (
-                  <div className="px-6 pb-5 pt-1 text-sm font-light text-[#D5DAD2] leading-relaxed border-t border-white/10">
+                  <div className="px-4 sm:px-6 pb-4 sm:pb-5 pt-2 text-sm font-light text-[#D5DAD2] leading-relaxed border-t border-white/10">
                     {item.answer}
                   </div>
                 )}

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { User, signInWithPopup } from 'firebase/auth';
+import { User } from 'firebase/auth';
 import { collection, doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import {
   Check,
@@ -7,17 +7,21 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  CreditCard,
-  Landmark,
-  Lock,
+  ExternalLink,
+  Mail,
   ShieldCheck,
-  Smartphone,
   X,
 } from 'lucide-react';
-import { SECURITY_DEPOSIT_HOLD, STAY_ADDONS, TAX_RATE } from '../data/villas';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
+import { SECURITY_DEPOSIT_HOLD } from '../data/villas';
 import {
-  AddonId,
+  auth,
+  db,
+  formatGoogleAuthError,
+  handleFirestoreError,
+  OperationType,
+  signInWithGoogleBasic,
+} from '../firebase';
+import {
   AvailabilityBlock,
   PaymentMethod,
   PaymentPlan,
@@ -26,17 +30,26 @@ import {
 } from '../types/booking';
 import {
   addDays,
+  calculateStayCharges,
+  calculateStayPricing,
   formatCurrency,
   formatCurrencyExact,
   formatDisplayDate,
   generateConfirmationCode,
-  getNightsBetween,
+  getMinStayForDate,
   isVillaAvailable,
   parseDateString,
   toDateString,
 } from '../utils/dates';
+import {
+  BookingEmailResult,
+  buildBookingMailtoHref,
+  sendAutomaticBookingEmail,
+} from '../utils/gmailBookingEmail';
 import { trackFunnelEvent } from '../utils/tracking';
 import { AvailabilityCalendar } from './AvailabilityCalendar';
+import { CheckoutView } from './CheckoutView';
+import { VillaAmenitiesSection } from './VillaAmenitiesSection';
 import { VillaImage } from './VillaImage';
 
 function detectCardBrand(digits: string): string {
@@ -59,7 +72,7 @@ function formatExpiry(raw: string): string {
 }
 
 function isValidExpiry(exp: string): boolean {
-  const match = exp.match(/^(\d{2})\/(\d{2})$/);
+  const match = exp.match(/^(\d{2})\s*\/\s*(\d{2})$/);
   if (!match) return false;
   const month = Number(match[1]);
   const year = 2000 + Number(match[2]);
@@ -75,6 +88,7 @@ interface VillaBookingModalProps {
   initialCheckIn: string;
   initialCheckOut: string;
   initialGuests: number;
+  initialStep?: 'configure' | 'checkout';
   blocks: AvailabilityBlock[];
   user: User | null;
   onClose: () => void;
@@ -87,29 +101,34 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
   initialCheckIn,
   initialCheckOut,
   initialGuests,
+  initialStep = 'configure',
   blocks,
   user,
   onClose,
   onReservationCreated,
   onOpenMyBookings,
 }) => {
+  const nameParts = (user?.displayName || '').trim().split(/\s+/).filter(Boolean);
   const [activePhoto, setActivePhoto] = useState(0);
   const [checkIn, setCheckIn] = useState(initialCheckIn);
   const [checkOut, setCheckOut] = useState(initialCheckOut);
   const [guests, setGuests] = useState<number>(initialGuests === 1 ? 1 : 2);
-  const [selectedAddons, setSelectedAddons] = useState<AddonId[]>([]);
 
-  const [step, setStep] = useState<'configure' | 'checkout' | 'confirmed'>('configure');
-  const [guestName, setGuestName] = useState(user?.displayName || '');
+  const [step, setStep] = useState<'configure' | 'checkout' | 'confirmed'>(initialStep);
+  const [firstName, setFirstName] = useState(nameParts[0] || '');
+  const [lastName, setLastName] = useState(nameParts.slice(1).join(' '));
   const [guestEmail, setGuestEmail] = useState(user?.email || '');
   const [guestPhone, setGuestPhone] = useState('');
+  const [smsUpdatesOptIn, setSmsUpdatesOptIn] = useState(false);
   const [specialRequests, setSpecialRequests] = useState('');
+  const [hearAboutUs, setHearAboutUs] = useState('');
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
   const [paymentPlan, setPaymentPlan] = useState<PaymentPlan>('full');
   const [cardNumber, setCardNumber] = useState('');
   const [cardExpiry, setCardExpiry] = useState('');
   const [cardCvc, setCardCvc] = useState('');
+  const [billingCountry, setBillingCountry] = useState('United States');
   const [billingZip, setBillingZip] = useState('');
   const [walletCard, setWalletCard] = useState('Visa •••• 4821');
   const [bankName, setBankName] = useState('');
@@ -117,7 +136,14 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [promoCodeInput, setPromoCodeInput] = useState('');
+  const [promoMessage, setPromoMessage] = useState('');
+  const [promoAppliedDiscount, setPromoAppliedDiscount] = useState(0);
   const [confirmedReservation, setConfirmedReservation] = useState<Reservation | null>(null);
+  const [emailSending, setEmailSending] = useState(false);
+  const [emailError, setEmailError] = useState('');
+  const [emailNotConfigured, setEmailNotConfigured] = useState(false);
+  const [emailResult, setEmailResult] = useState<BookingEmailResult | null>(null);
 
   useEffect(() => {
     trackFunnelEvent('view_item', `Viewed ${villa.shortName}`, {
@@ -128,7 +154,15 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
     });
   }, [villa.slug, villa.shortName, villa.name, villa.basePrice]);
 
-  const nights = useMemo(() => getNightsBetween(checkIn, checkOut), [checkIn, checkOut]);
+  const stayPricing = useMemo(
+    () => calculateStayPricing(villa.slug, checkIn, checkOut, villa.basePrice),
+    [villa.slug, checkIn, checkOut, villa.basePrice]
+  );
+  const nights = stayPricing.nights;
+  const requiredMinNights = useMemo(
+    () => (checkIn ? getMinStayForDate(villa.slug, checkIn, villa.minNights) : villa.minNights),
+    [villa.slug, checkIn, villa.minNights]
+  );
 
   const daysUntilCheckIn = useMemo(() => {
     if (!checkIn) return 0;
@@ -145,56 +179,81 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
   );
 
   const datesAvailable = useMemo(() => {
-    if (!checkIn || !checkOut || nights < villa.minNights) return false;
+    if (!checkIn || !checkOut || nights < requiredMinNights) return false;
     return isVillaAvailable(villa.slug, checkIn, checkOut, blocks);
-  }, [villa.slug, villa.minNights, checkIn, checkOut, nights, blocks]);
+  }, [villa.slug, requiredMinNights, checkIn, checkOut, nights, blocks]);
 
-  const accommodationSubtotal = nights * villa.basePrice;
-  const addonsTotal = useMemo(
-    () =>
-      selectedAddons.reduce((sum, id) => {
-        const found = STAY_ADDONS.find((a) => a.id === id);
-        return sum + (found ? found.price : 0);
-      }, 0),
-    [selectedAddons]
+  const accommodationSubtotal = stayPricing.subtotal;
+  const addonsTotal = 0;
+
+  const hasExactRange = nights >= requiredMinNights;
+  const previewNights = hasExactRange ? nights : villa.minNights;
+  const previewNightlyRate = hasExactRange ? stayPricing.averageNightlyRate : villa.basePrice;
+  const previewAccommodationSubtotal = hasExactRange
+    ? accommodationSubtotal
+    : villa.basePrice * villa.minNights;
+
+  const taxableSubtotal = accommodationSubtotal;
+  const { otherFees, occupancyTax, salesTax, taxAmount, totalAmount } = useMemo(
+    () => calculateStayCharges(taxableSubtotal),
+    [taxableSubtotal]
   );
 
-  const taxableSubtotal = accommodationSubtotal + addonsTotal;
-  const taxAmount = Number((taxableSubtotal * TAX_RATE).toFixed(2));
-  const totalAmount = Number((taxableSubtotal + taxAmount).toFixed(2));
+  const previewCharges = useMemo(
+    () => calculateStayCharges(previewAccommodationSubtotal),
+    [previewAccommodationSubtotal]
+  );
+
+  const finalTotalAmount = useMemo(
+    () => Math.max(1, Number((totalAmount - promoAppliedDiscount).toFixed(2))),
+    [totalAmount, promoAppliedDiscount]
+  );
 
   const amountPaidNow = useMemo(() => {
     if (effectivePaymentPlan === 'split_50_50') {
-      return Number((totalAmount * 0.5).toFixed(2));
+      return Number((finalTotalAmount * 0.5).toFixed(2));
     }
-    return totalAmount;
-  }, [effectivePaymentPlan, totalAmount]);
+    return finalTotalAmount;
+  }, [effectivePaymentPlan, finalTotalAmount]);
 
   const balanceDue = useMemo(
-    () => Number((totalAmount - amountPaidNow).toFixed(2)),
-    [totalAmount, amountPaidNow]
+    () => Number((finalTotalAmount - amountPaidNow).toFixed(2)),
+    [finalTotalAmount, amountPaidNow]
   );
-
-  const toggleAddon = (id: AddonId) => {
-    setSelectedAddons((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
 
   const handleGoogleSignIn = async () => {
     setErrorMessage('');
     setAuthLoading(true);
     try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      if (!guestName && cred.user.displayName) setGuestName(cred.user.displayName);
-      if (!guestEmail && cred.user.email) setGuestEmail(cred.user.email);
+      const signedInUser = await signInWithGoogleBasic();
+      if ((!firstName || !lastName) && signedInUser.displayName) {
+        const parts = signedInUser.displayName.trim().split(/\s+/).filter(Boolean);
+        if (!firstName && parts[0]) setFirstName(parts[0]);
+        if (!lastName && parts.length > 1) setLastName(parts.slice(1).join(' '));
+      }
+      if (!guestEmail && signedInUser.email) setGuestEmail(signedInUser.email);
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Unable to sign in with Google.'
-      );
+      setErrorMessage(formatGoogleAuthError(err));
     } finally {
       setAuthLoading(false);
     }
+  };
+
+  const handleApplyPromoCode = () => {
+    const cleaned = promoCodeInput.trim().toUpperCase();
+    if (!cleaned) {
+      setPromoAppliedDiscount(0);
+      setPromoMessage('Enter a promo code.');
+      return;
+    }
+    if (cleaned === 'TABERG10' || cleaned === 'DIRECT10') {
+      const discount = Number((accommodationSubtotal * 0.1).toFixed(2));
+      setPromoAppliedDiscount(discount);
+      setPromoMessage(`10% direct stay savings applied (-${formatCurrencyExact(discount)}).`);
+      return;
+    }
+    setPromoAppliedDiscount(0);
+    setPromoMessage('That promo code isn’t valid.');
   };
 
   const handleProceedToCheckout = () => {
@@ -203,8 +262,8 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
       setErrorMessage('Please select both check-in and check-out dates on the calendar.');
       return;
     }
-    if (nights < villa.minNights) {
-      setErrorMessage(`This villa requires a minimum ${villa.minNights}-night stay.`);
+    if (nights < requiredMinNights) {
+      setErrorMessage(`This stay requires a minimum ${requiredMinNights}-night stay.`);
       return;
     }
     if (nights > 30) {
@@ -215,12 +274,16 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
       setErrorMessage('One or more selected dates are already reserved. Please select open dates.');
       return;
     }
-    if (!guestName && user?.displayName) setGuestName(user.displayName);
+    if ((!firstName || !lastName) && user?.displayName) {
+      const parts = user.displayName.trim().split(/\s+/).filter(Boolean);
+      if (!firstName && parts[0]) setFirstName(parts[0]);
+      if (!lastName && parts.length > 1) setLastName(parts.slice(1).join(' '));
+    }
     if (!guestEmail && user?.email) setGuestEmail(user.email);
     trackFunnelEvent('begin_checkout', `Started checkout for ${villa.shortName}`, {
       item_id: villa.slug,
       nights,
-      value: totalAmount,
+      value: finalTotalAmount,
       currency: 'USD',
     });
     setStep('checkout');
@@ -238,13 +301,20 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
     e.preventDefault();
     setErrorMessage('');
 
-    const cleanName = guestName.trim();
+    const cleanFirst = firstName.trim();
+    const cleanLast = lastName.trim();
+    const cleanName = [cleanFirst, cleanLast].filter(Boolean).join(' ');
     const cleanEmail = guestEmail.trim();
     const cleanPhone = guestPhone.trim();
-    const cleanRequests = specialRequests.trim().slice(0, 500);
+    const noteParts = [
+      specialRequests.trim(),
+      hearAboutUs ? `Heard via: ${hearAboutUs}` : '',
+      smsUpdatesOptIn ? 'SMS updates opted-in' : '',
+    ].filter(Boolean);
+    const cleanRequests = noteParts.join(' · ').slice(0, 500);
 
-    if (cleanName.length < 2 || cleanName.length > 100) {
-      setErrorMessage('Please enter your full name (2 to 100 characters).');
+    if (cleanFirst.length < 1 || cleanLast.length < 1 || cleanName.length < 2 || cleanName.length > 100) {
+      setErrorMessage('Please enter both your first and last name.');
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail) || cleanEmail.length > 120) {
@@ -252,7 +322,7 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
       return;
     }
     if (cleanPhone.length < 7 || cleanPhone.length > 30) {
-      setErrorMessage('Please enter a valid phone number (at least 7 characters).');
+      setErrorMessage('Please enter a valid phone number (at least 7 digits).');
       return;
     }
 
@@ -264,7 +334,7 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
         return;
       }
       if (!isValidExpiry(cardExpiry)) {
-        setErrorMessage('Please enter a valid card expiration date (MM/YY).');
+        setErrorMessage('Please enter a valid card expiration date (MM / YY).');
         return;
       }
       if (!/^\d{3,4}$/.test(cardCvc.trim())) {
@@ -273,7 +343,7 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
       }
       const cleanZip = billingZip.trim();
       if (cleanZip.length < 3 || cleanZip.length > 12) {
-        setErrorMessage('Please enter your billing postal/ZIP code.');
+        setErrorMessage('Please enter your billing ZIP / postal code.');
         return;
       }
       const brand = detectCardBrand(digits);
@@ -301,15 +371,10 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
     let activeUser = user;
     if (!activeUser) {
       try {
-        const cred = await signInWithPopup(auth, googleProvider);
-        activeUser = cred.user;
+        activeUser = await signInWithGoogleBasic();
       } catch (err) {
         setSubmitting(false);
-        setErrorMessage(
-          err instanceof Error
-            ? `Google sign-in is required to complete booking (${err.message}).`
-            : 'Please sign in with Google to confirm your reservation.'
-        );
+        setErrorMessage(formatGoogleAuthError(err));
         return;
       }
     }
@@ -331,12 +396,12 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
       guestEmail: cleanEmail,
       guestPhone: cleanPhone,
       specialRequests: cleanRequests,
-      addons: selectedAddons,
-      nightlyRate: villa.basePrice,
+      addons: [],
+      nightlyRate: stayPricing.averageNightlyRate,
       addonsTotal,
       taxAmount,
       securityDeposit: SECURITY_DEPOSIT_HOLD,
-      totalAmount,
+      totalAmount: finalTotalAmount,
       paymentMethod,
       paymentPlan: effectivePaymentPlan,
       paymentSummary: safePaymentSummary,
@@ -370,23 +435,26 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
         ...reservationPayload,
         id: reservationRef.id,
       };
-      // Clear transient card input state immediately
       setCardNumber('');
       setCardExpiry('');
       setCardCvc('');
       setBillingZip('');
       setConfirmedReservation(completed);
+      setEmailResult(null);
+      setEmailError('');
+      setEmailNotConfigured(false);
       onReservationCreated(completed);
       trackFunnelEvent('purchase', `Completed booking ${confirmationCode}`, {
         transaction_id: confirmationCode,
         item_id: villa.slug,
         payment_method: paymentMethod,
         payment_plan: effectivePaymentPlan,
-        value: totalAmount,
+        value: finalTotalAmount,
         paid_now: amountPaidNow,
         currency: 'USD',
       });
       setStep('confirmed');
+      void triggerAutomaticBookingEmail(completed, activeUser);
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.WRITE, `reservations/${reservationRef.id}`);
@@ -402,6 +470,126 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
     }
   };
 
+  const triggerAutomaticBookingEmail = async (
+    reservation: Reservation,
+    signedInUser?: User | null
+  ) => {
+    const activeAuthUser = signedInUser || user || auth.currentUser;
+    if (!activeAuthUser) return;
+    setEmailSending(true);
+    setEmailError('');
+    setEmailNotConfigured(false);
+    try {
+      const idToken = await activeAuthUser.getIdToken();
+      const outcome = await sendAutomaticBookingEmail(reservation, idToken);
+      if (outcome.ok && outcome.result) {
+        setEmailResult(outcome.result);
+      } else {
+        setEmailNotConfigured(Boolean(outcome.notConfigured));
+        setEmailError(
+          outcome.error || 'Unable to send confirmation email right now.'
+        );
+      }
+    } catch (err) {
+      setEmailError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to send confirmation email right now.'
+      );
+    } finally {
+      setEmailSending(false);
+    }
+  };
+
+  if (step === 'checkout') {
+    return (
+      <div
+        className="fixed inset-0 z-50 bg-[#FAF8F5] overflow-y-auto"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Checkout for ${villa.name}`}
+      >
+        <CheckoutView
+          villa={villa}
+          checkIn={checkIn}
+          checkOut={checkOut}
+          nights={nights}
+          guests={guests}
+          averageNightlyRate={stayPricing.averageNightlyRate}
+          accommodationSubtotal={accommodationSubtotal}
+          otherFees={otherFees}
+          occupancyTax={occupancyTax}
+          salesTax={salesTax}
+          totalAmount={totalAmount}
+          amountPaidNow={amountPaidNow}
+          balanceDue={balanceDue}
+          balanceDueDate={balanceDueDate}
+          splitEligible={splitEligible}
+          effectivePaymentPlan={effectivePaymentPlan}
+          onChangePaymentPlan={setPaymentPlan}
+          firstName={firstName}
+          lastName={lastName}
+          onFirstNameChange={setFirstName}
+          onLastNameChange={setLastName}
+          guestEmail={guestEmail}
+          onGuestEmailChange={setGuestEmail}
+          guestPhone={guestPhone}
+          onGuestPhoneChange={setGuestPhone}
+          smsUpdatesOptIn={smsUpdatesOptIn}
+          onSmsUpdatesOptInChange={setSmsUpdatesOptIn}
+          specialRequests={specialRequests}
+          onSpecialRequestsChange={setSpecialRequests}
+          hearAboutUs={hearAboutUs}
+          onHearAboutUsChange={setHearAboutUs}
+          paymentMethod={paymentMethod}
+          onPaymentMethodChange={(method) => {
+            setPaymentMethod(method);
+            trackFunnelEvent('add_payment_info', `Selected ${method}`, {
+              payment_type: method,
+              value: amountPaidNow,
+            });
+          }}
+          cardNumber={cardNumber}
+          onCardNumberChange={(val) => setCardNumber(formatCardNumber(val))}
+          cardExpiry={cardExpiry}
+          onCardExpiryChange={(val) => setCardExpiry(formatExpiry(val))}
+          cardCvc={cardCvc}
+          onCardCvcChange={(val) => setCardCvc(val.replace(/\D/g, '').slice(0, 4))}
+          billingCountry={billingCountry}
+          onBillingCountryChange={setBillingCountry}
+          billingZip={billingZip}
+          onBillingZipChange={setBillingZip}
+          walletCard={walletCard}
+          onWalletCardChange={setWalletCard}
+          bankName={bankName}
+          onBankNameChange={(val) => {
+            setBankName(val);
+            setErrorMessage('');
+          }}
+          promoCodeInput={promoCodeInput}
+          onPromoCodeInputChange={(val) => {
+            setPromoCodeInput(val);
+            setPromoMessage('');
+          }}
+          promoMessage={promoMessage}
+          promoAppliedDiscount={promoAppliedDiscount}
+          onApplyPromoCode={handleApplyPromoCode}
+          onFillTestCard={handleFillTestCard}
+          isUserSignedIn={!!user}
+          authLoading={authLoading}
+          onGoogleSignIn={() => void handleGoogleSignIn()}
+          submitting={submitting}
+          errorMessage={errorMessage}
+          onBack={() => {
+            setErrorMessage('');
+            setStep('configure');
+          }}
+          onSubmit={handleConfirmBooking}
+        />
+      </div>
+    );
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 bg-[#0A0D09]/85 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4 lg:p-6 overflow-y-auto"
@@ -409,16 +597,16 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
       aria-modal="true"
       aria-label={`Book ${villa.name}`}
     >
-      <div className="bg-[#151A14] text-[#F5F1E8] w-full max-w-6xl max-h-[100vh] sm:max-h-[92vh] overflow-y-auto border border-white/15 shadow-2xl">
+      <div className="bg-[#151A14] text-[#F5F1E8] w-full max-w-[1320px] max-h-[100vh] sm:max-h-[92vh] overflow-y-auto border border-white/15 shadow-2xl">
         {/* Sticky Modal Top Header */}
-        <div className="sticky top-0 z-20 bg-[#151A14]/95 backdrop-blur-md border-b border-white/15 px-6 py-4 flex items-center justify-between gap-4">
+        <div className="sticky top-0 z-20 bg-[#151A14]/95 backdrop-blur-md border-b border-white/15 px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-3 sm:gap-4">
           <div className="min-w-0">
-            <div className="text-xs text-[#D3A976] flex items-center gap-2 tracking-wide">
+            <div className="text-[11px] sm:text-xs text-[#D3A976] flex flex-wrap items-center gap-x-2 gap-y-0.5 tracking-wide">
               <span>{villa.city}, {villa.state}</span>
               <span aria-hidden="true">·</span>
               <span>{villa.vantageLabel}</span>
             </div>
-            <h2 className="font-display text-2xl sm:text-3xl font-normal text-[#F5F1E8] truncate">
+            <h2 className="font-display text-xl sm:text-3xl font-normal text-[#F5F1E8] truncate">
               {villa.name}
             </h2>
           </div>
@@ -427,16 +615,16 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close booking window"
-            className="w-10 h-10 flex items-center justify-center border border-white/20 bg-[#1F2A1F] text-[#F5F1E8] hover:bg-[#2B392B] transition-colors shrink-0 cursor-pointer"
+            className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center border border-white/20 bg-[#1F2A1F] text-[#F5F1E8] hover:bg-[#2B392B] transition-colors shrink-0 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Two-Column Split: Real Gallery & Specs Left, Sticky Booking Engine Right */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 p-6 lg:p-8 items-start">
-          {/* Left Column (7 cols) */}
-          <div className="lg:col-span-7 space-y-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 p-2.5 sm:p-5 lg:p-6 items-start">
+          {/* Left Column (5 cols) */}
+          <div className="lg:col-span-5 space-y-6 sm:space-y-8">
             <div>
               <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#0E120D] border border-white/15">
                 <VillaImage
@@ -453,9 +641,9 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
                     )
                   }
                   aria-label={`Previous photo of ${villa.shortName}`}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-[#151A14]/75 backdrop-blur-xs border border-white/20 text-[#F5F1E8] flex items-center justify-center hover:bg-[#151A14] hover:border-[#D3A976] transition-colors cursor-pointer"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#151A14]/75 backdrop-blur-xs border border-white/20 text-[#F5F1E8] flex items-center justify-center hover:bg-[#151A14] hover:border-[#D3A976] transition-colors cursor-pointer"
                 >
-                  <ChevronLeft className="w-5 h-5" />
+                  <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
                 </button>
                 <button
                   type="button"
@@ -465,15 +653,15 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
                     )
                   }
                   aria-label={`Next photo of ${villa.shortName}`}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-[#151A14]/75 backdrop-blur-xs border border-white/20 text-[#F5F1E8] flex items-center justify-center hover:bg-[#151A14] hover:border-[#D3A976] transition-colors cursor-pointer"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#151A14]/75 backdrop-blur-xs border border-white/20 text-[#F5F1E8] flex items-center justify-center hover:bg-[#151A14] hover:border-[#D3A976] transition-colors cursor-pointer"
                 >
-                  <ChevronRight className="w-5 h-5" />
+                  <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
                 </button>
                 <div className="absolute right-3 bottom-3 px-2.5 py-1 bg-[#151A14]/80 border border-white/15 text-xs font-mono-tabular text-[#F5F1E8]">
                   {activePhoto + 1} / {villa.images.length}
                 </div>
               </div>
-              <div className="grid grid-cols-5 gap-2 mt-2">
+              <div className="grid grid-cols-5 gap-1.5 sm:gap-2 mt-2">
                 {villa.images.map((imgSrc, idx) => (
                   <button
                     key={imgSrc}
@@ -529,40 +717,33 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
               </ul>
             </section>
 
-            <section className="pt-6 border-t border-white/10">
-              <h3 className="font-display text-2xl font-normal text-[#F5F1E8] mb-4">
-                Included Amenities
-              </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-y-2.5 gap-x-4 text-sm font-light text-[#D0D5CE]">
-                {villa.amenities.map((am) => (
-                  <div key={am} className="truncate">
-                    {am}
-                  </div>
-                ))}
-              </div>
+            <VillaAmenitiesSection
+              villaName={villa.name}
+              featuredAmenities={villa.featuredAmenities}
+              amenities={villa.amenities}
+            />
 
-              <div className="mt-6 pt-6 border-t border-white/10 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs text-[#A9B0A6]">
-                <div>
-                  <div className="font-medium text-[#F5F1E8] mb-1">Check-In / Out</div>
-                  <div>Check-in: 4:00 PM (Contactless)</div>
-                  <div>Check-out: 10:00 AM</div>
-                </div>
-                <div>
-                  <div className="font-medium text-[#F5F1E8] mb-1">Property Policy</div>
-                  <div>Adults-only sanctuary (18+)</div>
-                  <div>Pet-free · Quiet hours 10 PM</div>
-                </div>
-                <div>
-                  <div className="font-medium text-[#F5F1E8] mb-1">Direct Guarantee</div>
-                  <div>$0 Cleaning Fee</div>
-                  <div>${SECURITY_DEPOSIT_HOLD} refundable security hold</div>
-                </div>
+            <div className="pt-6 border-t border-white/10 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs text-[#A9B0A6]">
+              <div>
+                <div className="font-medium text-[#F5F1E8] mb-1">Check-In / Out</div>
+                <div>Check-in: 4:00 PM (Contactless)</div>
+                <div>Check-out: 10:00 AM</div>
               </div>
-            </section>
+              <div>
+                <div className="font-medium text-[#F5F1E8] mb-1">Property Policy</div>
+                <div>Adults-only sanctuary (18+)</div>
+                <div>Pet-free · Quiet hours 10 PM</div>
+              </div>
+              <div>
+                <div className="font-medium text-[#F5F1E8] mb-1">Direct Guarantee</div>
+                <div>$0 Cleaning Fee</div>
+                <div>${SECURITY_DEPOSIT_HOLD} refundable security hold</div>
+              </div>
+            </div>
           </div>
 
-          {/* Right Column (5 cols): Sticky Dark Pine Booking Engine */}
-          <div className="lg:col-span-5 lg:sticky lg:top-24 bg-[#1F2A1F] border border-white/15 p-6">
+          {/* Right Column (7 cols): Sticky Dark Pine Booking Engine */}
+          <div className="lg:col-span-7 lg:sticky lg:top-24 bg-[#1F2A1F] border border-white/15 p-3 sm:p-5 lg:p-6">
             {/* 3-Step Booking Progress Indicator */}
             <div className="grid grid-cols-3 gap-2 pb-4 mb-5 border-b border-white/10 text-[11px] font-mono-tabular">
               {(
@@ -573,9 +754,7 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
                 ] as const
               ).map((s) => {
                 const isCurrent = step === s.id;
-                const isDone =
-                  (step === 'checkout' && s.id === 'configure') ||
-                  (step === 'confirmed' && s.id !== 'confirmed');
+                const isDone = step === 'confirmed' && s.id !== 'confirmed';
                 return (
                   <div
                     key={s.id}
@@ -608,47 +787,95 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
                 </div>
 
                 <div className="bg-[#151A14] border border-white/10 p-4 space-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-[#A9B0A6]">Confirmation Code</span>
-                    <span className="font-mono-tabular font-semibold text-[#D3A976]">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[#A9B0A6] shrink-0">Confirmation Code</span>
+                    <span className="font-mono-tabular font-semibold text-[#D3A976] text-right">
                       {confirmedReservation.confirmationCode}
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-[#A9B0A6]">Check-in</span>
-                    <span className="font-mono-tabular text-[#F5F1E8]">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[#A9B0A6] shrink-0">Check-in</span>
+                    <span className="font-mono-tabular text-[#F5F1E8] text-right">
                       {formatDisplayDate(confirmedReservation.checkIn)} · 4:00 PM
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-[#A9B0A6]">Check-out</span>
-                    <span className="font-mono-tabular text-[#F5F1E8]">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[#A9B0A6] shrink-0">Check-out</span>
+                    <span className="font-mono-tabular text-[#F5F1E8] text-right">
                       {formatDisplayDate(confirmedReservation.checkOut)} · 10:00 AM
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-[#A9B0A6]">Guests</span>
-                    <span className="text-[#F5F1E8]">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[#A9B0A6] shrink-0">Guests</span>
+                    <span className="text-[#F5F1E8] text-right">
                       {confirmedReservation.guests}{' '}
                       {confirmedReservation.guests === 1 ? 'Adult' : 'Adults'}
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-[#A9B0A6]">Payment Method</span>
-                    <span className="text-[#F5F1E8]">{confirmedReservation.paymentSummary}</span>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[#A9B0A6] shrink-0">Payment Method</span>
+                    <span className="text-[#F5F1E8] text-right">{confirmedReservation.paymentSummary}</span>
                   </div>
-                  <div className="flex justify-between pt-2 border-t border-white/10 font-medium text-[#F5F1E8]">
+                  <div className="flex justify-between gap-3 pt-2 border-t border-white/10 font-medium text-[#F5F1E8]">
                     <span>Paid Today</span>
                     <span className="font-mono-tabular text-[#D3A976]">
                       {formatCurrencyExact(confirmedReservation.amountPaidNow)}
                     </span>
                   </div>
                   {confirmedReservation.balanceDue > 0 && (
-                    <div className="flex justify-between text-xs text-[#D0D5CE]">
+                    <div className="flex justify-between gap-3 text-xs text-[#D0D5CE]">
                       <span>Remaining Balance (auto-charged {formatDisplayDate(addDays(confirmedReservation.checkIn, -30))})</span>
-                      <span className="font-mono-tabular">
+                      <span className="font-mono-tabular shrink-0">
                         {formatCurrencyExact(confirmedReservation.balanceDue)}
                       </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Automatic Booking Confirmation Email Status */}
+                <div className="bg-[#151A14] border border-white/15 p-4 space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <Mail className="w-4 h-4 text-[#D3A976] shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#F5F1E8]">
+                        {emailSending
+                          ? 'Sending confirmation email...'
+                          : emailResult
+                            ? 'Booking confirmation email sent'
+                            : 'Booking confirmation email'}
+                      </div>
+                      <p className="text-[11px] text-[#A9B0A6] leading-relaxed mt-0.5">
+                        {emailSending
+                          ? `Delivering your receipt (${confirmedReservation.confirmationCode}) to ${confirmedReservation.guestEmail}...`
+                          : emailResult
+                            ? `Sent at ${emailResult.sentAt} to ${emailResult.recipients.join(', ')}.`
+                            : emailError ||
+                              `Confirmation receipt for ${confirmedReservation.guestEmail}.`}
+                      </p>
+                    </div>
+                  </div>
+
+                  {!emailSending && (
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void triggerAutomaticBookingEmail(confirmedReservation)
+                        }
+                        className="text-[11px] text-[#D3A976] hover:text-[#F5F1E8] underline underline-offset-4 cursor-pointer"
+                      >
+                        {emailResult ? 'Resend confirmation email' : 'Retry sending email'}
+                      </button>
+
+                      {(!emailResult || emailNotConfigured) && (
+                        <a
+                          href={buildBookingMailtoHref(confirmedReservation)}
+                          className="inline-flex items-center gap-1 text-[11px] text-[#A9B0A6] hover:text-[#F5F1E8] underline underline-offset-4"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>Open in Mail App</span>
+                        </a>
+                      )}
                     </div>
                   )}
                 </div>
@@ -681,486 +908,13 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
                   </button>
                 </div>
               </div>
-            ) : step === 'checkout' ? (
-              <form onSubmit={handleConfirmBooking} className="space-y-5">
-                <div className="flex items-center justify-between pb-3 border-b border-white/10">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setErrorMessage('');
-                      setStep('configure');
-                    }}
-                    className="text-xs font-medium text-[#D3A976] hover:text-[#F5F1E8] underline underline-offset-4 cursor-pointer"
-                  >
-                    Edit dates &amp; add-ons
-                  </button>
-                  <span className="text-xs font-mono-tabular text-[#D0D5CE]">
-                    {formatDisplayDate(checkIn)} — {formatDisplayDate(checkOut)}
-                  </span>
-                </div>
-
-                <h3 className="font-display text-2xl font-normal text-[#F5F1E8]">
-                  Guest Details &amp; Confirmation
-                </h3>
-
-                {!user && (
-                  <div className="bg-[#151A14] border border-white/15 p-4 space-y-3">
-                    <p className="text-xs text-[#D0D5CE] leading-relaxed">
-                      Sign in with Google to save this reservation to your guest profile so you can manage arrival notes or dates anytime.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleGoogleSignIn}
-                      disabled={authLoading}
-                      className="w-full py-2.5 px-4 bg-[#F5F1E8] text-[#151A14] text-sm font-medium hover:bg-white transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                    >
-                      {authLoading ? 'Connecting Google Account...' : 'Continue with Google'}
-                    </button>
-                  </div>
-                )}
-
-                <div className="space-y-3.5">
-                  <div>
-                    <label className="block text-xs font-medium text-[#D0D5CE] mb-1">
-                      Primary Guest Name
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      minLength={2}
-                      maxLength={100}
-                      value={guestName}
-                      onChange={(e) => setGuestName(e.target.value)}
-                      placeholder="Full legal name"
-                      className="w-full px-3.5 py-2.5 text-sm bg-[#151A14] text-[#F5F1E8] border border-white/20 focus:outline-none focus:border-[#D3A976]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-[#D0D5CE] mb-1">
-                      Email Address
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      maxLength={120}
-                      value={guestEmail}
-                      onChange={(e) => setGuestEmail(e.target.value)}
-                      placeholder="guest@example.com"
-                      className="w-full px-3.5 py-2.5 text-sm bg-[#151A14] text-[#F5F1E8] border border-white/20 focus:outline-none focus:border-[#D3A976]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-[#D0D5CE] mb-1">
-                      Mobile Phone (for door code &amp; arrival text)
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      minLength={7}
-                      maxLength={30}
-                      value={guestPhone}
-                      onChange={(e) => setGuestPhone(e.target.value)}
-                      placeholder="+1 (555) 234-5678"
-                      className="w-full px-3.5 py-2.5 text-sm bg-[#151A14] text-[#F5F1E8] border border-white/20 focus:outline-none focus:border-[#D3A976]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-medium text-[#D0D5CE] mb-1">
-                      Arrival Notes or Special Requests (optional)
-                    </label>
-                    <textarea
-                      rows={2}
-                      maxLength={500}
-                      value={specialRequests}
-                      onChange={(e) => setSpecialRequests(e.target.value)}
-                      placeholder="Estimated arrival window, anniversary note, EV charging..."
-                      className="w-full px-3.5 py-2 text-sm bg-[#151A14] text-[#F5F1E8] border border-white/20 focus:outline-none focus:border-[#D3A976] resize-none"
-                    />
-                  </div>
-                </div>
-
-                {/* Payment Schedule (Matches Tàberg Falls 50/50 Policy) */}
-                <div className="pt-4 border-t border-white/10 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[#F5F1E8]">
-                      Payment Schedule
-                    </span>
-                    {!splitEligible && (
-                      <span className="text-[11px] text-[#A9B0A6]">
-                        Check-in within 30 days
-                      </span>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPaymentPlan('full')}
-                      className={`p-3 border text-left transition-colors cursor-pointer ${
-                        effectivePaymentPlan === 'full'
-                          ? 'border-[#D3A976] bg-[#151A14]'
-                          : 'border-white/15 bg-[#182018] hover:bg-[#151A14]'
-                      }`}
-                    >
-                      <div className="text-xs font-medium text-[#F5F1E8]">Pay in Full</div>
-                      <div className="font-mono-tabular text-xs text-[#D3A976] mt-0.5">
-                        {formatCurrencyExact(totalAmount)} today
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={!splitEligible}
-                      onClick={() => setPaymentPlan('split_50_50')}
-                      className={`p-3 border text-left transition-colors ${
-                        !splitEligible
-                          ? 'border-white/10 bg-[#151A14]/40 opacity-45 cursor-not-allowed'
-                          : effectivePaymentPlan === 'split_50_50'
-                          ? 'border-[#D3A976] bg-[#151A14] cursor-pointer'
-                          : 'border-white/15 bg-[#182018] hover:bg-[#151A14] cursor-pointer'
-                      }`}
-                    >
-                      <div className="text-xs font-medium text-[#F5F1E8]">
-                        50% Deposit Now
-                      </div>
-                      <div className="font-mono-tabular text-xs text-[#D3A976] mt-0.5">
-                        {splitEligible
-                          ? `${formatCurrencyExact(Number((totalAmount * 0.5).toFixed(2)))} today`
-                          : 'Available 30+ days out'}
-                      </div>
-                    </button>
-                  </div>
-                  {effectivePaymentPlan === 'split_50_50' && balanceDueDate && (
-                    <p className="text-[11px] text-[#A9B0A6]">
-                      Remaining{' '}
-                      <span className="font-mono-tabular text-[#F5F1E8]">
-                        {formatCurrencyExact(balanceDue)}
-                      </span>{' '}
-                      is billed automatically on {formatDisplayDate(balanceDueDate)}.
-                    </p>
-                  )}
-                </div>
-
-                {/* Payment Method Selection */}
-                <div className="pt-4 border-t border-white/10 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[#F5F1E8]">
-                      Payment Method
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[11px] text-[#A9B0A6]">
-                      <Lock className="w-3 h-3 text-[#D3A976]" />
-                      <span>Encrypted checkout</span>
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPaymentMethod('card');
-                        trackFunnelEvent('add_payment_info', 'Selected Card payment', {
-                          payment_type: 'card',
-                          value: amountPaidNow,
-                        });
-                      }}
-                      className={`px-3 py-2.5 border text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
-                        paymentMethod === 'card'
-                          ? 'border-[#D3A976] bg-[#151A14] text-[#F5F1E8]'
-                          : 'border-white/15 bg-[#182018] text-[#D0D5CE] hover:bg-[#151A14]'
-                      }`}
-                    >
-                      <CreditCard className="w-4 h-4 text-[#D3A976] shrink-0" />
-                      <span>Credit / Debit</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPaymentMethod('apple_pay');
-                        trackFunnelEvent('add_payment_info', 'Selected Apple Pay', {
-                          payment_type: 'apple_pay',
-                          value: amountPaidNow,
-                        });
-                      }}
-                      className={`px-3 py-2.5 border text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
-                        paymentMethod === 'apple_pay'
-                          ? 'border-[#D3A976] bg-[#151A14] text-[#F5F1E8]'
-                          : 'border-white/15 bg-[#182018] text-[#D0D5CE] hover:bg-[#151A14]'
-                      }`}
-                    >
-                      <Smartphone className="w-4 h-4 text-[#D3A976] shrink-0" />
-                      <span>Apple Pay</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPaymentMethod('google_pay');
-                        trackFunnelEvent('add_payment_info', 'Selected Google Pay', {
-                          payment_type: 'google_pay',
-                          value: amountPaidNow,
-                        });
-                      }}
-                      className={`px-3 py-2.5 border text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
-                        paymentMethod === 'google_pay'
-                          ? 'border-[#D3A976] bg-[#151A14] text-[#F5F1E8]'
-                          : 'border-white/15 bg-[#182018] text-[#D0D5CE] hover:bg-[#151A14]'
-                      }`}
-                    >
-                      <Smartphone className="w-4 h-4 text-[#D3A976] shrink-0" />
-                      <span>Google Pay</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPaymentMethod('bank_transfer');
-                        trackFunnelEvent('add_payment_info', 'Selected Bank ACH', {
-                          payment_type: 'bank_transfer',
-                          value: amountPaidNow,
-                        });
-                      }}
-                      className={`px-3 py-2.5 border text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
-                        paymentMethod === 'bank_transfer'
-                          ? 'border-[#D3A976] bg-[#151A14] text-[#F5F1E8]'
-                          : 'border-white/15 bg-[#182018] text-[#D0D5CE] hover:bg-[#151A14]'
-                      }`}
-                    >
-                      <Landmark className="w-4 h-4 text-[#D3A976] shrink-0" />
-                      <span>Bank (ACH)</span>
-                    </button>
-                  </div>
-
-                  {paymentMethod === 'card' && (
-                    <div className="bg-[#151A14] border border-white/15 p-3.5 space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="block text-[11px] font-medium text-[#D0D5CE]">
-                          Card Number (Visa, Mastercard, Amex, Discover)
-                        </label>
-                        <button
-                          type="button"
-                          onClick={handleFillTestCard}
-                          className="text-[11px] font-medium text-[#D3A976] hover:text-[#F5F1E8] underline underline-offset-2 cursor-pointer"
-                        >
-                          Use Test Card
-                        </button>
-                      </div>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        autoComplete="cc-number"
-                        value={cardNumber}
-                        onChange={(e) => setCardNumber(formatCardNumber(e.target.value))}
-                        placeholder="4242 4242 4242 4242"
-                        className="w-full px-3 py-2 text-sm font-mono-tabular bg-[#1F2A1F] text-[#F5F1E8] border border-white/20 focus:outline-none focus:border-[#D3A976]"
-                      />
-
-                      <div className="grid grid-cols-3 gap-2">
-                        <div>
-                          <label className="block text-[11px] font-medium text-[#D0D5CE] mb-1">
-                            Expiry
-                          </label>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            autoComplete="cc-exp"
-                            value={cardExpiry}
-                            onChange={(e) => setCardExpiry(formatExpiry(e.target.value))}
-                            placeholder="MM/YY"
-                            className="w-full px-3 py-2 text-sm font-mono-tabular bg-[#1F2A1F] text-[#F5F1E8] border border-white/20 focus:outline-none focus:border-[#D3A976]"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-medium text-[#D0D5CE] mb-1">
-                            CVC
-                          </label>
-                          <input
-                            type="password"
-                            inputMode="numeric"
-                            autoComplete="cc-csc"
-                            maxLength={4}
-                            value={cardCvc}
-                            onChange={(e) =>
-                              setCardCvc(e.target.value.replace(/\D/g, '').slice(0, 4))
-                            }
-                            placeholder="•••"
-                            className="w-full px-3 py-2 text-sm font-mono-tabular bg-[#1F2A1F] text-[#F5F1E8] border border-white/20 focus:outline-none focus:border-[#D3A976]"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-medium text-[#D0D5CE] mb-1">
-                            ZIP Code
-                          </label>
-                          <input
-                            type="text"
-                            autoComplete="postal-code"
-                            maxLength={12}
-                            value={billingZip}
-                            onChange={(e) => setBillingZip(e.target.value)}
-                            placeholder="13471"
-                            className="w-full px-3 py-2 text-sm font-mono-tabular bg-[#1F2A1F] text-[#F5F1E8] border border-white/20 focus:outline-none focus:border-[#D3A976]"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {(paymentMethod === 'apple_pay' || paymentMethod === 'google_pay') && (
-                    <div className="bg-[#151A14] border border-white/15 p-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-[#F5F1E8]">
-                          {paymentMethod === 'apple_pay' ? 'Apple Pay Wallet' : 'Google Pay Wallet'}
-                        </span>
-                        <span className="text-[11px] text-[#89C494]">Ready to authorize</span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        {['Visa •••• 4821', 'Mastercard •••• 9014'].map((cardOpt) => (
-                          <button
-                            key={cardOpt}
-                            type="button"
-                            onClick={() => setWalletCard(cardOpt)}
-                            className={`px-2.5 py-2 border text-xs font-mono-tabular text-left transition-colors cursor-pointer ${
-                              walletCard === cardOpt
-                                ? 'border-[#D3A976] bg-[#1F2A1F] text-[#F5F1E8]'
-                                : 'border-white/10 bg-[#182018] text-[#A9B0A6] hover:text-white'
-                            }`}
-                          >
-                            {cardOpt}
-                          </button>
-                        ))}
-                      </div>
-                      <p className="text-[11px] text-[#A9B0A6] leading-relaxed">
-                        {paymentMethod === 'apple_pay' ? 'Apple Pay' : 'Google Pay'} will authorize{' '}
-                        <span className="font-mono-tabular text-[#F5F1E8]">
-                          {formatCurrencyExact(amountPaidNow)}
-                        </span>{' '}
-                        using <span className="text-[#F5F1E8]">{walletCard}</span> when you confirm below.
-                      </p>
-                    </div>
-                  )}
-
-                  {paymentMethod === 'bank_transfer' && (
-                    <div className="bg-[#151A14] border border-white/15 p-3.5 space-y-2.5">
-                      <div>
-                        <label className="block text-[11px] font-medium text-[#D0D5CE] mb-1.5">
-                          Select or Enter Bank Institution
-                        </label>
-                        <div className="flex flex-wrap gap-1.5 mb-2">
-                          {['Chase', 'Bank of America', 'Wells Fargo', 'Citi'].map((bank) => (
-                            <button
-                              key={bank}
-                              type="button"
-                              onClick={() => {
-                                setBankName(bank);
-                                setErrorMessage('');
-                              }}
-                              className={`px-2.5 py-1 border text-[11px] transition-colors cursor-pointer ${
-                                bankName === bank
-                                  ? 'border-[#D3A976] bg-[#1F2A1F] text-[#F5F1E8]'
-                                  : 'border-white/15 bg-[#182018] text-[#D0D5CE] hover:text-white'
-                              }`}
-                            >
-                              {bank}
-                            </button>
-                          ))}
-                        </div>
-                        <input
-                          type="text"
-                          maxLength={42}
-                          value={bankName}
-                          onChange={(e) => setBankName(e.target.value)}
-                          placeholder="e.g. Chase, Bank of America, Citi"
-                          className="w-full px-3 py-2 text-sm bg-[#1F2A1F] text-[#F5F1E8] border border-white/20 focus:outline-none focus:border-[#D3A976]"
-                        />
-                      </div>
-                      <p className="text-[11px] text-[#A9B0A6]">
-                        Direct ACH bank authorization with zero card surcharges.
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                {/* Compact Summary */}
-                <div className="pt-4 border-t border-white/10 space-y-1.5 text-sm">
-                  <div className="flex justify-between text-[#D0D5CE]">
-                    <span>
-                      {formatCurrency(villa.basePrice)} × {nights} nights
-                    </span>
-                    <span className="font-mono-tabular">
-                      {formatCurrencyExact(accommodationSubtotal)}
-                    </span>
-                  </div>
-                  {addonsTotal > 0 && (
-                    <div className="flex justify-between text-[#D0D5CE]">
-                      <span>Stay Enhancements ({selectedAddons.length})</span>
-                      <span className="font-mono-tabular">
-                        {formatCurrencyExact(addonsTotal)}
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex justify-between text-[#D0D5CE]">
-                    <span>Cleaning Fee</span>
-                    <span className="font-mono-tabular">$0.00</span>
-                  </div>
-                  <div className="flex justify-between text-[#D0D5CE]">
-                    <span>NY &amp; Oneida Taxes (12%)</span>
-                    <span className="font-mono-tabular">{formatCurrencyExact(taxAmount)}</span>
-                  </div>
-                  <div className="flex justify-between pt-2 border-t border-white/10 text-[#F5F1E8]">
-                    <span>Total Direct Rate</span>
-                    <span className="font-mono-tabular">
-                      {formatCurrencyExact(totalAmount)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between font-semibold text-[#F5F1E8]">
-                    <span>
-                      {effectivePaymentPlan === 'split_50_50' ? 'Due Today (50% Deposit)' : 'Due Today'}
-                    </span>
-                    <span className="font-mono-tabular text-[#D3A976]">
-                      {formatCurrencyExact(amountPaidNow)}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-[#A9B0A6] flex items-center gap-1.5 pt-1">
-                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      Plus ${SECURITY_DEPOSIT_HOLD} refundable security deposit hold prior to check-in.
-                    </span>
-                  </div>
-                </div>
-
-                {errorMessage && (
-                  <p className="text-xs text-[#F5C5B8] font-medium bg-[#47211B] border border-[#8C3B2B] p-2.5">
-                    {errorMessage}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full py-3 px-4 bg-[#D3A976] text-[#151A14] text-sm font-semibold hover:bg-[#E0BC8E] transition-colors disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
-                >
-                  {submitting
-                    ? 'Authorizing & Securing Dates...'
-                    : !user
-                    ? `Sign In with Google & Pay ${formatCurrencyExact(amountPaidNow)}`
-                    : paymentMethod === 'apple_pay'
-                    ? `Pay ${formatCurrencyExact(amountPaidNow)} with Apple Pay`
-                    : paymentMethod === 'google_pay'
-                    ? `Pay ${formatCurrencyExact(amountPaidNow)} with Google Pay`
-                    : paymentMethod === 'bank_transfer'
-                    ? `Authorize ${formatCurrencyExact(amountPaidNow)} via ACH`
-                    : `Confirm & Pay ${formatCurrencyExact(amountPaidNow)}`}
-                </button>
-              </form>
             ) : (
-              /* Step 1: Configure Dates & Enhancements */
+              /* Step 1: Configure Dates */
               <div className="space-y-5">
-                <div className="flex items-baseline justify-between pb-3 border-b border-white/10">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-white/10">
                   <div className="flex items-baseline gap-1.5">
                     <span className="font-mono-tabular text-2xl font-medium text-[#F5F1E8]">
-                      {formatCurrency(villa.basePrice)}
+                      From {formatCurrency(villa.basePrice)}
                     </span>
                     <span className="text-xs text-[#A9B0A6]">/ night</span>
                   </div>
@@ -1170,20 +924,20 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
                 </div>
 
                 {/* Selected Date Summary */}
-                <div className="grid grid-cols-3 border border-white/15 bg-[#151A14] divide-x divide-white/15">
-                  <div className="p-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 border border-white/15 bg-[#151A14]">
+                  <div className="p-2.5 border-r border-white/15">
                     <div className="text-[11px] text-[#A9B0A6]">Check-in</div>
                     <div className="text-xs font-mono-tabular font-medium text-[#F5F1E8] mt-0.5">
                       {checkIn ? formatDisplayDate(checkIn) : 'Select date'}
                     </div>
                   </div>
-                  <div className="p-2.5">
+                  <div className="p-2.5 sm:border-r border-white/15">
                     <div className="text-[11px] text-[#A9B0A6]">Check-out</div>
                     <div className="text-xs font-mono-tabular font-medium text-[#F5F1E8] mt-0.5">
                       {checkOut ? formatDisplayDate(checkOut) : 'Select date'}
                     </div>
                   </div>
-                  <div className="p-2.5">
+                  <div className="p-2.5 col-span-2 sm:col-span-1 border-t sm:border-t-0 border-white/15">
                     <label htmlFor="villa-guests" className="block text-[11px] text-[#A9B0A6]">
                       Guests (18+)
                     </label>
@@ -1199,9 +953,10 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
                   </div>
                 </div>
 
-                {/* Interactive Live Availability Calendar */}
+                {/* Custom Two-Month Live Availability Calendar */}
                 <AvailabilityCalendar
                   villaSlug={villa.slug}
+                  nightlyRate={villa.basePrice}
                   minNights={villa.minNights}
                   checkIn={checkIn}
                   checkOut={checkOut}
@@ -1213,104 +968,120 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
                   }}
                 />
 
-                {/* Curated Stay Add-Ons */}
-                <div>
-                  <div className="text-xs font-semibold text-[#F5F1E8] mb-2">
-                    Optional Stay Enhancements
-                  </div>
-                  <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-                    {STAY_ADDONS.map((addon) => {
-                      const active = selectedAddons.includes(addon.id);
-                      return (
-                        <label
-                          key={addon.id}
-                          className={`flex items-start justify-between gap-3 p-2.5 border text-xs cursor-pointer transition-colors ${
-                            active
-                              ? 'border-[#D3A976] bg-[#151A14]'
-                              : 'border-white/10 bg-[#182018] hover:bg-[#151A14]'
-                          }`}
-                        >
-                          <div className="flex items-start gap-2.5">
-                            <input
-                              type="checkbox"
-                              checked={active}
-                              onChange={() => toggleAddon(addon.id)}
-                              className="mt-0.5 accent-[#D3A976]"
-                            />
-                            <div>
-                              <div className="font-medium text-[#F5F1E8]">{addon.name}</div>
-                              <div className="text-[11px] text-[#A9B0A6]">
-                                {addon.description}
-                              </div>
-                            </div>
-                          </div>
-                          <span className="font-mono-tabular font-medium text-[#D3A976] shrink-0">
-                            +{formatCurrency(addon.price)}
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Live Price Breakdown */}
-                {nights >= villa.minNights && (
-                  <div className="pt-4 border-t border-white/10 space-y-1.5 text-sm">
-                    <div className="flex justify-between text-[#D0D5CE]">
-                      <span>
-                        {formatCurrency(villa.basePrice)} × {nights} nights
-                      </span>
-                      <span className="font-mono-tabular">
-                        {formatCurrencyExact(accommodationSubtotal)}
-                      </span>
-                    </div>
-                    {addonsTotal > 0 && (
-                      <div className="flex justify-between text-[#D0D5CE]">
-                        <span>Enhancements</span>
-                        <span className="font-mono-tabular">
-                          {formatCurrencyExact(addonsTotal)}
-                        </span>
-                      </div>
-                    )}
-                    <div className="flex justify-between text-[#D0D5CE]">
-                      <span>Cleaning Fee</span>
-                      <span className="font-mono-tabular">$0.00</span>
-                    </div>
-                    <div className="flex justify-between text-[#D0D5CE]">
-                      <span>Occupancy &amp; Sales Tax (12%)</span>
-                      <span className="font-mono-tabular">{formatCurrencyExact(taxAmount)}</span>
-                    </div>
-                    <div className="flex justify-between pt-2 border-t border-white/10 font-semibold text-[#F5F1E8]">
-                      <span>Total</span>
-                      <span className="font-mono-tabular text-[#D3A976]">
-                        {formatCurrencyExact(totalAmount)}
-                      </span>
-                    </div>
-                    <div className="pt-2 text-[11px] text-[#89C494] flex flex-wrap items-center justify-between gap-2">
-                      <span>Direct Booking Benefit</span>
-                      <span className="font-mono-tabular">
-                        ~{formatCurrency(Math.round(accommodationSubtotal * 0.14))} OTA fee saved
-                        {splitEligible ? ' · 50% deposit available' : ''}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
                 {errorMessage && (
                   <p className="text-xs text-[#F5C5B8] font-medium bg-[#47211B] border border-[#8C3B2B] p-2.5">
                     {errorMessage}
                   </p>
                 )}
 
-                <button
-                  type="button"
-                  onClick={handleProceedToCheckout}
-                  className="w-full py-3 px-4 bg-[#D3A976] text-[#151A14] text-sm font-semibold hover:bg-[#E0BC8E] transition-colors cursor-pointer"
-                >
-                  {nights >= villa.minNights && datesAvailable
-                    ? `Reserve ${villa.shortName} · ${formatCurrencyExact(totalAmount)}`
-                    : 'Select Open Dates to Reserve'}
-                </button>
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={handleProceedToCheckout}
+                    className="w-full py-3.5 px-4 bg-[#D3A976] text-[#151A14] text-sm font-semibold hover:bg-[#E0BC8E] transition-colors cursor-pointer"
+                  >
+                    {nights >= requiredMinNights && datesAvailable
+                      ? `Book Now · ${formatCurrencyExact(totalAmount)}`
+                      : 'Book Now'}
+                  </button>
+                  <p className="text-[11px] text-center text-[#A9B0A6]">
+                    Best rate guaranteed. Book direct &amp; save on OTA fees
+                  </p>
+                </div>
+
+                {/* Live Per-Villa Fee & Tax Breakdown (matches tabergfalls.com) */}
+                <div className="pt-4 border-t border-white/10 space-y-2 text-sm">
+                  <div className="flex justify-between text-[#D0D5CE]">
+                    <span className="border-b border-dotted border-white/30">
+                      {!hasExactRange
+                        ? `Starting ${formatCurrency(previewNightlyRate)} × ${previewNights} nights`
+                        : `${stayPricing.hasVariableRates ? 'Avg ' : ''}${formatCurrency(previewNightlyRate)} × ${previewNights} nights`}
+                    </span>
+                    <span className="font-mono-tabular">
+                      {formatCurrencyExact(previewAccommodationSubtotal)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[#D0D5CE]">
+                    <span
+                      title="Direct platform processing fee ($1)"
+                      className="border-b border-dotted border-white/30 cursor-help"
+                    >
+                      Other fees
+                    </span>
+                    <span className="font-mono-tabular">
+                      {formatCurrency(previewCharges.otherFees)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[#D0D5CE]">
+                    <span
+                      title="Oneida County occupancy tax (5%)"
+                      className="border-b border-dotted border-white/30 cursor-help"
+                    >
+                      Occupancy tax
+                    </span>
+                    <span className="font-mono-tabular">
+                      {formatCurrencyExact(previewCharges.occupancyTax)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[#D0D5CE]">
+                    <span
+                      title="NY State & Oneida County sales tax (8.75%)"
+                      className="border-b border-dotted border-white/30 cursor-help"
+                    >
+                      Sales tax
+                    </span>
+                    <span className="font-mono-tabular">
+                      {formatCurrencyExact(previewCharges.salesTax)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between pt-2.5 border-t border-white/10 font-semibold text-[#F5F1E8]">
+                    <span>{hasExactRange ? 'Total' : 'Estimated Total'}</span>
+                    <span className="font-mono-tabular text-[#D3A976]">
+                      {formatCurrencyExact(previewCharges.totalAmount)}
+                    </span>
+                  </div>
+
+                  {/* Promo Code Input + Apply */}
+                  <div className="pt-2.5">
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={promoCodeInput}
+                        onChange={(e) => {
+                          setPromoCodeInput(e.target.value.toUpperCase());
+                          setPromoMessage('');
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleApplyPromoCode();
+                          }
+                        }}
+                        placeholder="Promo code"
+                        aria-label="Promo code"
+                        autoCapitalize="characters"
+                        spellCheck={false}
+                        className="flex-1 min-w-0 px-3 py-2 text-xs bg-[#151A14] text-[#F5F1E8] border border-white/20 focus:outline-none focus:border-[#D3A976] placeholder:text-[#7D857B]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleApplyPromoCode}
+                        className="px-4 py-2 border border-white/25 bg-[#151A14] text-xs font-medium text-[#F5F1E8] hover:border-[#D3A976] hover:text-[#D3A976] transition-colors shrink-0 cursor-pointer"
+                      >
+                        Apply
+                      </button>
+                    </div>
+                    {promoMessage && (
+                      <p className="mt-1.5 text-[11px] text-[#E8A899]">{promoMessage}</p>
+                    )}
+                  </div>
+
+                  {splitEligible && hasExactRange && (
+                    <div className="pt-1 text-[11px] text-[#89C494] text-right font-mono-tabular">
+                      50% deposit option available at next step
+                    </div>
+                  )}
+                </div>
 
                 <div className="flex items-center justify-center gap-2 text-[11px] text-[#A9B0A6] text-center">
                   <Clock className="w-3.5 h-3.5 shrink-0" />

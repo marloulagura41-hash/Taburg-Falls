@@ -35,6 +35,7 @@ export interface Villa {
   isTreehouse: boolean;
   hasFirePit: boolean;
   hasEvCharger: boolean;
+  featuredAmenities: string[];
   amenities: string[];
   highlights: string[];
   images: string[];

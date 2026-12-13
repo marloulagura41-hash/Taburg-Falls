@@ -1,12 +1,35 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, User } from 'firebase/auth';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  User,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+
+// Standard Google Sign-In provider (basic email/profile only)
 export const googleProvider = new GoogleAuthProvider();
+
+export async function signInWithGoogleBasic(): Promise<User> {
+  const result = await signInWithPopup(auth, googleProvider);
+  return result.user;
+}
+
+export function formatGoogleAuthError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  if (raw.includes('popup-closed-by-user') || raw.includes('cancelled-popup-request')) {
+    return 'Google sign-in was closed before completing. Please try signing in again.';
+  }
+  if (raw.includes('access_denied') || raw.includes('403')) {
+    return 'Google sign-in was blocked for this account. In Google Cloud Console (Google Auth Platform → Audience), publish the app to Production or add this email under Test users.';
+  }
+  return raw || 'Unable to sign in with Google.';
+}
 
 export const ADMIN_EMAIL = 'aduranteh@gmail.com';
 

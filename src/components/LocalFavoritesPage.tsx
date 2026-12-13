@@ -17,8 +17,8 @@ export const LocalFavoritesPage: React.FC<LocalFavoritesPageProps> = ({
   );
 
   return (
-    <div className="max-w-[1120px] mx-auto px-6 pt-16 sm:pt-20 pb-24">
-      <div className="text-center max-w-2xl mx-auto mb-12">
+    <div className="max-w-[1120px] mx-auto px-4 sm:px-6 pt-12 sm:pt-20 pb-20 sm:pb-24">
+      <div className="text-center max-w-2xl mx-auto mb-10 sm:mb-12">
         <div className="flex items-center justify-center gap-4 text-xs tracking-[0.22em] text-[#D4B787] mb-4">
           <span className="w-10 h-px bg-[#D4B787]/45" aria-hidden="true" />
           <span>Explore</span>
@@ -36,8 +36,8 @@ export const LocalFavoritesPage: React.FC<LocalFavoritesPageProps> = ({
       </div>
 
       {/* Interactive Filter */}
-      <div className="flex justify-center mb-10">
-        <div className="inline-flex items-center gap-1 p-1 bg-[#151A14]/75 border border-white/15">
+      <div className="flex justify-center mb-8 sm:mb-10">
+        <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 bg-[#151A14]/75 border border-white/15 w-full sm:w-auto">
           {(
             [
               { id: 'all', label: 'All Experiences' },
@@ -49,7 +49,7 @@ export const LocalFavoritesPage: React.FC<LocalFavoritesPageProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setFilter(tab.id)}
-              className={`px-4 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-2 py-2 sm:px-4 text-[11px] sm:text-xs font-medium transition-colors text-center cursor-pointer ${
                 filter === tab.id
                   ? 'bg-[#D3A976] text-[#151A14]'
                   : 'text-[#D0D5CE] hover:text-white'
@@ -61,7 +61,7 @@ export const LocalFavoritesPage: React.FC<LocalFavoritesPageProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-7">
         {items.map((place) => (
           <article
             key={place.id}
@@ -76,7 +76,7 @@ export const LocalFavoritesPage: React.FC<LocalFavoritesPageProps> = ({
               />
             </div>
 
-            <div className="p-6 flex flex-col flex-1">
+            <div className="p-5 sm:p-6 flex flex-col flex-1">
               <div className="text-xs font-medium text-[#D3A976] mb-1.5">
                 {place.category === 'restaurant' ? 'Local Dining' : 'Outdoor Activity'}
               </div>

@@ -19,7 +19,7 @@ import {
   ReservationStatus,
   Villa,
 } from './types/booking';
-import { addDays, getNightsBetween, toDateString } from './utils/dates';
+import { getNightsBetween } from './utils/dates';
 import {
   captureUtmAttribution,
   initializeTrackingPixels,
@@ -90,13 +90,9 @@ function readInitialVillaFromUrl(): Villa | null {
 }
 
 function TabergFallsWebsite() {
-  const todayStr = useMemo(() => toDateString(new Date()), []);
-  const defaultCheckIn = useMemo(() => addDays(todayStr, 7), [todayStr]);
-  const defaultCheckOut = useMemo(() => addDays(todayStr, 10), [todayStr]);
-
   const [currentPage, setCurrentPage] = useState<SitePage>(readInitialPageFromUrl);
-  const [checkIn, setCheckIn] = useState<string>(defaultCheckIn);
-  const [checkOut, setCheckOut] = useState<string>(defaultCheckOut);
+  const [checkIn, setCheckIn] = useState<string>('');
+  const [checkOut, setCheckOut] = useState<string>('');
   const [guests, setGuests] = useState<number>(2);
 
   const [user, setUser] = useState<User | null>(null);
@@ -112,6 +108,7 @@ function TabergFallsWebsite() {
   const [selectedVilla, setSelectedVilla] = useState<Villa | null>(
     readInitialVillaFromUrl
   );
+  const [modalInitialStep, setModalInitialStep] = useState<'configure' | 'checkout'>('configure');
   const [bookingsOpen, setBookingsOpen] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
@@ -257,29 +254,6 @@ function TabergFallsWebsite() {
   const nights = useMemo(() => getNightsBetween(checkIn, checkOut), [checkIn, checkOut]);
   const hasValidRange = Boolean(checkIn && checkOut && nights >= 2);
 
-  const handleCheckInChange = (nextCheckIn: string) => {
-    setCheckIn(nextCheckIn);
-    if (!nextCheckIn) return;
-    const minOut = addDays(nextCheckIn, 2);
-    if (!checkOut || checkOut < minOut) {
-      setCheckOut(minOut);
-    }
-  };
-
-  const handleCheckOutChange = (nextCheckOut: string) => {
-    if (checkIn && nextCheckOut <= checkIn) {
-      setCheckOut(addDays(checkIn, 2));
-      return;
-    }
-    setCheckOut(nextCheckOut);
-  };
-
-  const handleStartOver = () => {
-    setCheckIn(defaultCheckIn);
-    setCheckOut(defaultCheckOut);
-    setGuests(2);
-  };
-
   const navigateTo = (page: SitePage) => {
     setCurrentPage(page);
     setMobileMenuOpen(false);
@@ -367,12 +341,8 @@ function TabergFallsWebsite() {
     );
   };
 
-  const activeBookingsCount = myReservations.filter(
-    (r) => r.status === 'confirmed' || r.status === 'pending'
-  ).length;
-
   return (
-    <div className="min-h-screen bg-[#151A14] text-[#F5F1E8] flex flex-col">
+    <div className="min-h-screen bg-[#151A14] text-[#F5F1E8] flex flex-col overflow-x-clip">
       {gmpQuotaExceeded && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
           <span>
@@ -392,7 +362,7 @@ function TabergFallsWebsite() {
 
       {/* Top Bar Contract: Strict 1-row, 3-zone header */}
       <header className="sticky top-0 z-40 bg-[#161616]/90 backdrop-blur-md border-b border-white/20">
-        <div className="max-w-[1120px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-[1120px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 md:gap-4 lg:gap-8">
           {/* Zone 1: Official Tàberg Falls Logo */}
           <button
             type="button"
@@ -403,12 +373,12 @@ function TabergFallsWebsite() {
             <img
               src="/photos/taberg-falls-logo.svg"
               alt="Tàberg Falls"
-              className="h-10 w-auto block"
+              className="h-8 lg:h-10 w-auto max-w-[132px] lg:max-w-none block object-contain"
             />
           </button>
 
-          {/* Zone 2: 5 Clean Single-Line Website Nav Links */}
-          <nav className="hidden md:flex items-center gap-7 text-sm text-[#F5F1E8]">
+          {/* Zone 2: Clean Single-Line Website Nav Links */}
+          <nav className="hidden md:flex items-center md:gap-3.5 lg:gap-6 md:text-[13px] lg:text-sm text-[#F5F1E8] min-w-0">
             <button
               type="button"
               onClick={() => navigateTo('home')}
@@ -416,7 +386,7 @@ function TabergFallsWebsite() {
                 currentPage === 'home' ? 'text-[#D3A976]' : ''
               }`}
             >
-              Resort
+              Villas
             </button>
             <button
               type="button"
@@ -447,15 +417,15 @@ function TabergFallsWebsite() {
             </button>
             <button
               type="button"
-              onClick={() => setBookingsOpen(true)}
+              onClick={handleJumpToFaq}
               className="hover:opacity-75 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
             >
-              My Bookings{activeBookingsCount > 0 ? ` (${activeBookingsCount})` : ''}
+              FAQ
             </button>
           </nav>
 
           {/* Zone 3: 1 Primary Action Button (+ compact mobile drawer trigger) */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -465,9 +435,14 @@ function TabergFallsWebsite() {
                   navigateTo('the-vista');
                 }
               }}
-              className="px-5 py-2 bg-[#1F2A1F] text-[#F5F1E8] text-sm font-medium border border-white/20 hover:bg-[#2E3D2E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3 py-1.5 lg:px-5 lg:py-2 bg-[#1F2A1F] text-[#F5F1E8] text-xs lg:text-sm font-medium border border-white/20 hover:bg-[#2E3D2E] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {currentPage === 'the-vista' ? 'Reserve The Vista' : 'The Vista Flagship'}
+              <span className="lg:hidden">
+                {currentPage === 'the-vista' ? 'Reserve' : 'The Vista'}
+              </span>
+              <span className="hidden lg:inline">
+                {currentPage === 'the-vista' ? 'Reserve The Vista' : 'The Vista Flagship'}
+              </span>
             </button>
             <button
               type="button"
@@ -483,11 +458,11 @@ function TabergFallsWebsite() {
 
         {/* Mobile Navigation Drawer */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-t border-white/15 bg-[#151A14] px-6 py-4 space-y-2 text-sm">
+          <div className="md:hidden border-t border-white/15 bg-[#151A14] px-4 py-4 space-y-2 text-sm">
             {(
               [
                 { id: 'the-vista', label: 'The Vista (Signature Villa)' },
-                { id: 'home', label: 'Resort Overview' },
+                { id: 'home', label: 'Villas Overview' },
                 { id: 'stays', label: 'All 6 Stays' },
                 { id: 'experiences', label: 'Local Favorites' },
                 { id: 'about', label: 'About Us & Map' },
@@ -507,29 +482,10 @@ function TabergFallsWebsite() {
             <button
               type="button"
               onClick={handleJumpToFaq}
-              className="block w-full text-left py-2 border-b border-white/10 text-[#F5F1E8] cursor-pointer"
+              className="block w-full text-left py-2 text-[#F5F1E8] cursor-pointer"
             >
               FAQ
             </button>
-            <div className="pt-2 flex items-center justify-between gap-4">
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setBookingsOpen(true);
-                }}
-                className="text-[#D3A976] font-medium cursor-pointer"
-              >
-                My Bookings{activeBookingsCount > 0 ? ` (${activeBookingsCount})` : ''}
-              </button>
-              <button
-                type="button"
-                onClick={() => navigateTo('admin')}
-                className="text-xs text-[#A9B0A6] hover:text-white cursor-pointer"
-              >
-                Host Console
-              </button>
-            </div>
           </div>
         )}
       </header>
@@ -542,16 +498,11 @@ function TabergFallsWebsite() {
       >
         {currentPage === 'home' && (
           <HomePage
-            todayStr={todayStr}
             checkIn={checkIn}
             checkOut={checkOut}
-            guests={guests}
             nights={nights}
             hasValidRange={hasValidRange}
             availabilityBlocks={availabilityBlocks}
-            onCheckInChange={handleCheckInChange}
-            onCheckOutChange={handleCheckOutChange}
-            onGuestsChange={setGuests}
             onSelectVilla={(v) => setSelectedVilla(v)}
             onNavigate={(page) => navigateTo(page)}
           />
@@ -568,29 +519,26 @@ function TabergFallsWebsite() {
               setCheckOut(co);
             }}
             onGuestsChange={setGuests}
-            onReserveVista={(v) => setSelectedVilla(v)}
-            onSelectVilla={(v) => setSelectedVilla(v)}
+            onReserveVista={(v) => {
+              setModalInitialStep(hasValidRange ? 'checkout' : 'configure');
+              setSelectedVilla(v);
+            }}
+            onSelectVilla={(v) => {
+              setModalInitialStep('configure');
+              setSelectedVilla(v);
+            }}
             onBrowseAllStays={() => navigateTo('stays')}
           />
         )}
 
         {currentPage === 'stays' && (
           <StaysPage
-            todayStr={todayStr}
-            checkIn={checkIn}
-            checkOut={checkOut}
-            guests={guests}
-            nights={nights}
-            hasValidRange={hasValidRange}
-            availabilityBlocks={availabilityBlocks}
             availabilityLoading={availabilityLoading}
             availabilityError={availabilityError}
-            onCheckInChange={handleCheckInChange}
-            onCheckOutChange={handleCheckOutChange}
-            onGuestsChange={setGuests}
-            onStartOver={handleStartOver}
-            onSelectVilla={(v) => setSelectedVilla(v)}
-            onOpenMyBookings={() => setBookingsOpen(true)}
+            onSelectVilla={(v) => {
+              setModalInitialStep('configure');
+              setSelectedVilla(v);
+            }}
             onExploreVista={() => navigateTo('the-vista')}
           />
         )}
@@ -619,7 +567,7 @@ function TabergFallsWebsite() {
 
       {/* Authentic Forest Footer */}
       <footer className="tf-footer-canvas border-t border-white/10">
-        <div className="max-w-[1120px] mx-auto px-6 py-16 grid grid-cols-1 md:grid-cols-12 gap-10 items-start">
+        <div className="max-w-[1120px] mx-auto px-4 sm:px-6 py-12 sm:py-16 grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-10 items-start">
           <div className="md:col-span-5 space-y-4">
             <button
               type="button"
@@ -629,7 +577,7 @@ function TabergFallsWebsite() {
               <img
                 src="/photos/hero-lockup-v2.svg"
                 alt="Tàberg Falls — Private Villas"
-                className="w-64 h-auto block"
+                className="w-52 md:w-48 lg:w-64 h-auto block"
               />
             </button>
             <p className="text-sm font-light text-[#D5DAD2] leading-relaxed max-w-sm">
@@ -657,7 +605,7 @@ function TabergFallsWebsite() {
                   onClick={() => navigateTo('home')}
                   className="hover:text-[#D4B787] transition-colors cursor-pointer"
                 >
-                  Resort Overview
+                  Villas
                 </button>
               </li>
               <li>
@@ -696,30 +644,12 @@ function TabergFallsWebsite() {
                   FAQ
                 </button>
               </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => setBookingsOpen(true)}
-                  className="hover:text-[#D4B787] transition-colors cursor-pointer"
-                >
-                  My Bookings
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => navigateTo('admin')}
-                  className="hover:text-[#D4B787] transition-colors cursor-pointer"
-                >
-                  Host Console
-                </button>
-              </li>
               {user && (
                 <li>
                   <button
                     type="button"
                     onClick={() => void signOut(auth)}
-                    className="hover:text-[#D4B787] transition-colors cursor-pointer"
+                    className="hover:text-[#D4B787] transition-colors cursor-pointer break-all text-left"
                   >
                     Sign Out ({user.email})
                   </button>
@@ -752,7 +682,7 @@ function TabergFallsWebsite() {
         </div>
 
         <div className="bg-[#0D110C]/80 border-t border-white/10">
-          <div className="max-w-[1120px] mx-auto px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-white/75">
+          <div className="max-w-[1120px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-3 text-xs text-white/75 text-center sm:text-left">
             <span>Tàberg Falls · Annsville &amp; Tàberg, NY · info@tabergfalls.com</span>
             <a
               href="https://tabergfalls.com"
@@ -770,12 +700,26 @@ function TabergFallsWebsite() {
       {selectedVilla && (
         <VillaBookingModal
           villa={selectedVilla}
-          initialCheckIn={checkIn}
-          initialCheckOut={checkOut}
+          initialCheckIn={
+            currentPage === 'the-vista' &&
+            selectedVilla.slug === 'the-vista-at-taberg-falls'
+              ? checkIn
+              : ''
+          }
+          initialCheckOut={
+            currentPage === 'the-vista' &&
+            selectedVilla.slug === 'the-vista-at-taberg-falls'
+              ? checkOut
+              : ''
+          }
           initialGuests={guests}
+          initialStep={modalInitialStep}
           blocks={availabilityBlocks}
           user={user}
-          onClose={() => setSelectedVilla(null)}
+          onClose={() => {
+            setSelectedVilla(null);
+            setModalInitialStep('configure');
+          }}
           onReservationCreated={handleReservationCreated}
           onOpenMyBookings={() => setBookingsOpen(true)}
         />
@@ -790,10 +734,6 @@ function TabergFallsWebsite() {
         onClose={() => setBookingsOpen(false)}
         onCancelled={handleReservationCancelled}
         onUpdatedNote={handleUpdatedNote}
-        onOpenAdmin={() => {
-          setBookingsOpen(false);
-          navigateTo('admin');
-        }}
       />
     </div>
   );

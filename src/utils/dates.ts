@@ -1,4 +1,14 @@
+import { LIVE_PROPERTY_CALENDARS } from '../data/livePropertyCalendars';
 import { AvailabilityBlock, VillaSlug } from '../types/booking';
+
+const BOOKED_DATE_SETS: Partial<Record<VillaSlug, Set<string>>> = {};
+
+function getBookedSet(villaSlug: VillaSlug): Set<string> {
+  if (!BOOKED_DATE_SETS[villaSlug]) {
+    BOOKED_DATE_SETS[villaSlug] = new Set(LIVE_PROPERTY_CALENDARS[villaSlug]?.booked || []);
+  }
+  return BOOKED_DATE_SETS[villaSlug]!;
+}
 
 export function toDateString(date: Date): string {
   const y = date.getFullYear();
@@ -72,19 +82,87 @@ export function rangesOverlap(
   return startA < endB && startB < endA;
 }
 
-export function isVillaAvailable(
+export function getNightlyRateForDate(
+  villaSlug: VillaSlug,
+  dateStr: string,
+  fallbackRate: number
+): number {
+  const price = LIVE_PROPERTY_CALENDARS[villaSlug]?.prices[dateStr];
+  return typeof price === 'number' ? price : fallbackRate;
+}
+
+export function getMinStayForDate(
+  villaSlug: VillaSlug,
+  dateStr: string,
+  fallbackMinNights: number
+): number {
+  const min = LIVE_PROPERTY_CALENDARS[villaSlug]?.minStays[dateStr];
+  return typeof min === 'number' && min > fallbackMinNights ? min : fallbackMinNights;
+}
+
+export function calculateStayPricing(
   villaSlug: VillaSlug,
   checkIn: string,
   checkOut: string,
-  blocks: AvailabilityBlock[]
-): boolean {
-  if (!checkIn || !checkOut || checkIn >= checkOut) return false;
-  return !blocks.some(
-    (b) =>
-      (b.status === 'confirmed' || b.status === 'pending') &&
-      b.villaSlug === villaSlug &&
-      rangesOverlap(checkIn, checkOut, b.checkIn, b.checkOut)
-  );
+  fallbackRate: number
+): { nights: number; subtotal: number; averageNightlyRate: number; hasVariableRates: boolean } {
+  const nights = getNightsBetween(checkIn, checkOut);
+  if (nights <= 0) {
+    return {
+      nights: 0,
+      subtotal: 0,
+      averageNightlyRate: fallbackRate,
+      hasVariableRates: false,
+    };
+  }
+  let subtotal = 0;
+  let firstNightRate: number | null = null;
+  let hasVariableRates = false;
+  let cursor = checkIn;
+  for (let i = 0; i < nights; i++) {
+    const rate = getNightlyRateForDate(villaSlug, cursor, fallbackRate);
+    if (firstNightRate === null) firstNightRate = rate;
+    else if (rate !== firstNightRate) hasVariableRates = true;
+    subtotal += rate;
+    cursor = addDays(cursor, 1);
+  }
+  return {
+    nights,
+    subtotal,
+    averageNightlyRate: Math.round(subtotal / nights),
+    hasVariableRates,
+  };
+}
+
+export function calculateStayCharges(taxableSubtotal: number): {
+  otherFees: number;
+  occupancyTax: number;
+  salesTax: number;
+  taxAmount: number;
+  totalAmount: number;
+} {
+  if (taxableSubtotal <= 0) {
+    return {
+      otherFees: 0,
+      occupancyTax: 0,
+      salesTax: 0,
+      taxAmount: 0,
+      totalAmount: 0,
+    };
+  }
+  const otherFees = 1;
+  const taxableBase = taxableSubtotal + otherFees;
+  const occupancyTax = Number((taxableBase * 0.05).toFixed(2));
+  const salesTax = Number((taxableBase * 0.0875).toFixed(2));
+  const taxAmount = Number((occupancyTax + salesTax).toFixed(2));
+  const totalAmount = Number((taxableSubtotal + otherFees + taxAmount).toFixed(2));
+  return {
+    otherFees,
+    occupancyTax,
+    salesTax,
+    taxAmount,
+    totalAmount,
+  };
 }
 
 export function isDateBookedForVilla(
@@ -92,6 +170,9 @@ export function isDateBookedForVilla(
   dateStr: string,
   blocks: AvailabilityBlock[]
 ): boolean {
+  if (getBookedSet(villaSlug).has(dateStr)) {
+    return true;
+  }
   // A night is occupied if dateStr >= checkIn && dateStr < checkOut
   return blocks.some(
     (b) =>
@@ -100,6 +181,32 @@ export function isDateBookedForVilla(
       dateStr >= b.checkIn &&
       dateStr < b.checkOut
   );
+}
+
+export function isVillaAvailable(
+  villaSlug: VillaSlug,
+  checkIn: string,
+  checkOut: string,
+  blocks: AvailabilityBlock[]
+): boolean {
+  if (!checkIn || !checkOut || checkIn >= checkOut) return false;
+
+  const hasFirestoreOverlap = blocks.some(
+    (b) =>
+      (b.status === 'confirmed' || b.status === 'pending') &&
+      b.villaSlug === villaSlug &&
+      rangesOverlap(checkIn, checkOut, b.checkIn, b.checkOut)
+  );
+  if (hasFirestoreOverlap) return false;
+
+  const bookedSet = getBookedSet(villaSlug);
+  const nights = getNightsBetween(checkIn, checkOut);
+  let cursor = checkIn;
+  for (let i = 0; i < nights; i++) {
+    if (bookedSet.has(cursor)) return false;
+    cursor = addDays(cursor, 1);
+  }
+  return true;
 }
 
 export function generateConfirmationCode(): string {

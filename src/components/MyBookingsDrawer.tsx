@@ -1,15 +1,14 @@
 import React, { useState } from 'react';
-import { User, signInWithPopup } from 'firebase/auth';
+import { User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
-import { Calendar, Check, ShieldCheck, X } from 'lucide-react';
+import { Calendar, Check, X } from 'lucide-react';
 import { VILLAS } from '../data/villas';
 import {
-  auth,
   db,
-  googleProvider,
+  formatGoogleAuthError,
   handleFirestoreError,
-  isHostAdminEmail,
   OperationType,
+  signInWithGoogleBasic,
 } from '../firebase';
 import { Reservation } from '../types/booking';
 import { formatCurrencyExact, formatDisplayDate } from '../utils/dates';
@@ -23,7 +22,6 @@ interface MyBookingsDrawerProps {
   onClose: () => void;
   onCancelled: (reservationId: string) => void;
   onUpdatedNote: (reservationId: string, specialRequests: string) => void;
-  onOpenAdmin: () => void;
 }
 
 export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
@@ -34,7 +32,6 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
   onClose,
   onCancelled,
   onUpdatedNote,
-  onOpenAdmin,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
@@ -47,9 +44,9 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
   const handleSignIn = async () => {
     setFeedback('');
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithGoogleBasic();
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : 'Unable to sign in.');
+      setFeedback(formatGoogleAuthError(err));
     }
   };
 
@@ -125,44 +122,26 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
       aria-label="My Reservations"
     >
       <div className="w-full max-w-xl bg-[#151A14] text-[#F5F1E8] h-full overflow-y-auto border-l border-white/15 flex flex-col">
-        <div className="sticky top-0 z-10 bg-[#151A14]/95 backdrop-blur-md border-b border-white/15 px-6 py-5 flex items-center justify-between">
-          <div>
+        <div className="sticky top-0 z-10 bg-[#151A14]/95 backdrop-blur-md border-b border-white/15 px-4 sm:px-6 py-4 sm:py-5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
             <h2 className="font-display text-2xl font-normal text-[#F5F1E8]">
               My Reservations
             </h2>
             {user && (
-              <p className="text-xs text-[#A9B0A6] mt-0.5">{user.email}</p>
+              <p className="text-xs text-[#A9B0A6] mt-0.5 truncate">{user.email}</p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close reservations drawer"
-            className="w-9 h-9 flex items-center justify-center border border-white/20 bg-[#1F2A1F] text-[#F5F1E8] hover:bg-[#2B392B] transition-colors cursor-pointer"
+            className="w-9 h-9 flex items-center justify-center border border-white/20 bg-[#1F2A1F] text-[#F5F1E8] hover:bg-[#2B392B] transition-colors shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6 flex-1 space-y-5">
-          {/* Quick access to Host Management Console */}
-          <div className="bg-[#1F2A1F] border border-[#D3A976]/35 px-4 py-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <ShieldCheck className="w-4 h-4 text-[#D3A976] shrink-0" />
-              <div className="text-xs text-[#D0D5CE] truncate">
-                {isHostAdminEmail(user)
-                  ? 'Host account signed in'
-                  : 'Property owner or staff?'}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onOpenAdmin}
-              className="px-3 py-1.5 bg-[#D3A976] text-[#151A14] text-xs font-semibold hover:bg-[#E0BC8E] transition-colors shrink-0 cursor-pointer"
-            >
-              Host Console
-            </button>
-          </div>
+        <div className="p-4 sm:p-6 flex-1 space-y-5">
 
           {feedback && (
             <div className="p-3 bg-[#47211B] border border-[#8C3B2B] text-xs text-[#F5C5B8]">
@@ -171,7 +150,7 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
           )}
 
           {!user ? (
-            <div className="bg-[#1F2A1F] border border-white/15 p-8 text-center space-y-4">
+            <div className="bg-[#1F2A1F] border border-white/15 p-6 sm:p-8 text-center space-y-4">
               <Calendar className="w-8 h-8 text-[#D3A976] mx-auto stroke-[1.5]" />
               <h3 className="font-display text-2xl font-normal text-[#F5F1E8]">
                 Access Your Tàberg Falls Stays
@@ -240,13 +219,13 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
                         className="w-full h-full object-cover"
                       />
                     </div>
-                    <div className="sm:col-span-8 p-5 space-y-3">
+                    <div className="sm:col-span-8 p-4 sm:p-5 space-y-3">
                       <div className="flex items-start justify-between gap-2">
-                        <div>
+                        <div className="min-w-0">
                           <div className="text-xs font-mono-tabular text-[#D3A976]">
                             {res.confirmationCode}
                           </div>
-                          <h3 className="font-display text-xl font-normal text-[#F5F1E8]">
+                          <h3 className="font-display text-xl font-normal text-[#F5F1E8] leading-snug">
                             {res.villaName}
                           </h3>
                         </div>
@@ -308,7 +287,7 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
 
                       {isActive && editingId !== res.id && (
                         <div className="pt-2 border-t border-white/10 space-y-2.5">
-                          <div className="flex items-center justify-between gap-3">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
                             <button
                               type="button"
                               onClick={() => {

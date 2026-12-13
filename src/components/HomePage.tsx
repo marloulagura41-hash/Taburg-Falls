@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
-import { DRIVE_TIMES, LOCAL_FAVORITES, TESTIMONIALS } from '../data/siteContent';
+import { DRIVE_TIMES, LOCAL_FAVORITES } from '../data/siteContent';
 import { VILLAS } from '../data/villas';
 import { AvailabilityBlock, Villa } from '../types/booking';
 import { isVillaAvailable } from '../utils/dates';
-import { trackFunnelEvent } from '../utils/tracking';
 import { FaqSection } from './FaqSection';
-import { SearchDateBar } from './SearchDateBar';
+import { GuestReviewsSection } from './GuestReviewsSection';
+import { InstagramFeedSection } from './InstagramFeedSection';
 import { TabergLocationMap } from './TabergLocationMap';
+import { ThankYouSection } from './ThankYouSection';
 import { VillaCard } from './VillaCard';
 import { VillaImage } from './VillaImage';
 
@@ -52,31 +53,21 @@ const HERO_SLIDES: HeroSlide[] = [
 ];
 
 interface HomePageProps {
-  todayStr: string;
   checkIn: string;
   checkOut: string;
-  guests: number;
   nights: number;
   hasValidRange: boolean;
   availabilityBlocks: AvailabilityBlock[];
-  onCheckInChange: (val: string) => void;
-  onCheckOutChange: (val: string) => void;
-  onGuestsChange: (val: number) => void;
   onSelectVilla: (villa: Villa) => void;
   onNavigate: (page: 'home' | 'stays' | 'experiences' | 'about' | 'the-vista') => void;
 }
 
 export const HomePage: React.FC<HomePageProps> = ({
-  todayStr,
   checkIn,
   checkOut,
-  guests,
   nights,
   hasValidRange,
   availabilityBlocks,
-  onCheckInChange,
-  onCheckOutChange,
-  onGuestsChange,
   onSelectVilla,
   onNavigate,
 }) => {
@@ -118,7 +109,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     <div>
       {/* 1. Full-Width Hero Showcase with Real Taberg Falls Villa & Riverfront Photography */}
       <section
-        className="relative z-30 min-h-[82vh] flex items-center justify-center bg-[#151A14]"
+        className="relative z-30 min-h-[76vh] sm:min-h-[82vh] flex items-center justify-center bg-[#151A14]"
         onMouseEnter={() => setHeroPaused(true)}
         onMouseLeave={() => setHeroPaused(false)}
       >
@@ -166,50 +157,35 @@ export const HomePage: React.FC<HomePageProps> = ({
           <ChevronRight className="w-5 h-5" />
         </button>
 
-        <div className="relative z-10 max-w-[1120px] w-full mx-auto px-6 pt-20 pb-32 sm:pb-28 text-center flex flex-col items-center">
+        <div className="relative z-10 max-w-[1120px] w-full mx-auto px-4 sm:px-6 pt-14 sm:pt-20 pb-36 sm:pb-28 text-center flex flex-col items-center">
           <img
             src="/photos/hero-lockup-v2.svg"
             alt="Tàberg Falls Private Villas"
-            className="w-64 sm:w-80 h-auto mb-5 drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)]"
+            className="w-52 sm:w-80 h-auto mb-5 drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)]"
           />
           <h1
-            className="font-display font-normal text-[#F5F1E8] tracking-tight mb-4 drop-shadow-[0_2px_16px_rgba(0,0,0,0.65)]"
+            className="font-display font-normal text-[#F5F1E8] tracking-tight mb-7 sm:mb-8 drop-shadow-[0_2px_16px_rgba(0,0,0,0.65)]"
             style={{
-              fontSize: 'clamp(2.25rem, 4.2vw, 3.6rem)',
+              fontSize: 'clamp(2.1rem, 4.2vw, 3.6rem)',
               textWrap: 'balance',
             }}
           >
             Pause. Reconnect. Restore.
           </h1>
-          <p className="text-base font-light text-[#F5F1E8]/90 max-w-xl mb-9 drop-shadow-[0_2px_10px_rgba(0,0,0,0.6)]">
-            Private mirror villas perched above East Branch Fish Creek in the Adirondack foothills. Floor-to-ceiling glass, private hot tubs, and forest quiet.
-          </p>
 
-          {/* Direct Availability Booking Bar with Reserved Date Highlights */}
-          <SearchDateBar
-            todayStr={todayStr}
-            checkIn={checkIn}
-            checkOut={checkOut}
-            guests={guests}
-            availabilityBlocks={availabilityBlocks}
-            searchLabel="Search Stays"
-            onCheckInChange={onCheckInChange}
-            onCheckOutChange={onCheckOutChange}
-            onGuestsChange={onGuestsChange}
-            onSearch={() => {
-              trackFunnelEvent('search', 'Hero date availability search', {
-                check_in: checkIn,
-                check_out: checkOut,
-                guests,
-              });
-              onNavigate('stays');
-            }}
-            variant="hero"
-          />
+          {/* Direct CTA to All Villas */}
+          <button
+            type="button"
+            onClick={() => onNavigate('stays')}
+            className="inline-flex items-center gap-2.5 px-7 sm:px-8 py-3.5 sm:py-4 bg-[#D3A976] text-[#151A14] text-sm font-semibold tracking-wide hover:bg-[#E0BC8E] transition-colors shadow-[0_8px_28px_rgba(0,0,0,0.45)] cursor-pointer"
+          >
+            <span>Reserve Villas</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
         </div>
 
         {/* Bottom Featured Villa Bar & Slide Selector */}
-        <div className="absolute bottom-5 inset-x-0 z-20 max-w-[1120px] mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="absolute bottom-4 sm:bottom-5 inset-x-0 z-20 max-w-[1120px] mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3">
           <div className="flex items-center gap-2" role="tablist" aria-label="Featured villa photos">
             {HERO_SLIDES.map((slide, idx) => (
               <button
@@ -228,20 +204,20 @@ export const HomePage: React.FC<HomePageProps> = ({
             ))}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center justify-center gap-2 sm:gap-3 w-full sm:w-auto">
             {activeSlideVilla && (
               <button
                 type="button"
                 onClick={() => onSelectVilla(activeSlideVilla)}
-                className="group inline-flex items-center gap-2.5 px-3.5 py-1.5 bg-[#151A14]/70 backdrop-blur-xs border border-white/15 text-xs text-[#F5F1E8] hover:border-[#D3A976]/60 transition-colors cursor-pointer"
+                className="group inline-flex items-center gap-2 px-3 py-1.5 bg-[#151A14]/75 backdrop-blur-xs border border-white/15 text-[11px] sm:text-xs text-[#F5F1E8] hover:border-[#D3A976]/60 transition-colors cursor-pointer max-w-[calc(100%-5.25rem)] sm:max-w-none"
               >
-                <span className="text-[#D4B787]">{activeSlide.caption}</span>
-                <span className="text-white/40">·</span>
-                <span className="font-mono-tabular">${activeSlideVilla.basePrice}/nt</span>
-                <ArrowRight className="w-3.5 h-3.5 text-[#D3A976] group-hover:translate-x-0.5 transition-transform" />
+                <span className="text-[#D4B787] truncate">{activeSlide.caption}</span>
+                <span className="text-white/40 shrink-0">·</span>
+                <span className="font-mono-tabular shrink-0">From ${activeSlideVilla.basePrice}/nt</span>
+                <ArrowRight className="w-3.5 h-3.5 text-[#D3A976] group-hover:translate-x-0.5 transition-transform shrink-0" />
               </button>
             )}
-            <div className="flex sm:hidden items-center gap-1.5">
+            <div className="flex sm:hidden items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={handlePrevSlide}
@@ -265,10 +241,10 @@ export const HomePage: React.FC<HomePageProps> = ({
 
       {/* Main Forest Canvas */}
       <div className="tf-forest-canvas">
-        <div className="max-w-[1120px] mx-auto px-6 py-20 space-y-24">
+        <div className="max-w-[1120px] mx-auto px-4 sm:px-6 py-14 sm:py-20 space-y-16 sm:space-y-24">
           {/* 2. Built for Two Story Split */}
-          <section className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
-            <div className="lg:col-span-6 aspect-[4/3] lg:aspect-auto min-h-[340px] overflow-hidden bg-[#121712] border border-white/10">
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 items-stretch">
+            <div className="lg:col-span-6 aspect-[4/3] lg:aspect-auto min-h-[240px] sm:min-h-[340px] overflow-hidden bg-[#121712] border border-white/10">
               <VillaImage
                 src="/photos/site/story-firepit-dusk.webp"
                 alt="Evening firepit at dusk beside a Tàberg Falls villa"
@@ -432,43 +408,20 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
           </section>
 
-          {/* 6. Real Guest Testimonials */}
-          <section className="pt-16 border-t border-white/15">
-            <div className="max-w-xl mb-10">
-              <div className="text-xs tracking-[0.18em] text-[#D4B787] mb-2">
-                Testimonials
-              </div>
-              <h2 className="font-display text-3xl sm:text-4xl font-normal text-[#F5F1E8]">
-                What Our Guests Are Saying
-              </h2>
-            </div>
+          {/* 6. Real Guest Testimonials Carousel */}
+          <GuestReviewsSection />
+        </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-7">
-              {TESTIMONIALS.map((t) => (
-                <blockquote
-                  key={t.name}
-                  className="bg-[#1F2A1F] border border-white/10 p-7 flex flex-col justify-between space-y-6"
-                >
-                  <p className="text-sm font-light text-[#D5DAD2] leading-relaxed">
-                    “{t.quote}”
-                  </p>
-                  <footer className="pt-4 border-t border-white/10 flex items-center gap-3">
-                    <div className="w-9 h-9 bg-[#D3A976] text-[#151A14] font-display font-semibold flex items-center justify-center shrink-0">
-                      {t.initial}
-                    </div>
-                    <div>
-                      <div className="text-sm font-medium text-[#F5F1E8]">{t.name}</div>
-                      <div className="text-xs text-[#A9B0A6]">{t.stayLabel}</div>
-                    </div>
-                  </footer>
-                </blockquote>
-              ))}
-            </div>
-          </section>
+        {/* 7. @tabergfalls Instagram Feed */}
+        <InstagramFeedSection />
 
-          {/* 7. FAQ Section */}
+        {/* 8. FAQ Section */}
+        <div className="max-w-[1120px] mx-auto px-4 sm:px-6 pb-16 sm:pb-20 [&>#faq]:mt-0 [&>#faq]:border-t-0 [&>#faq]:pt-14">
           <FaqSection />
         </div>
+
+        {/* 9. Thank You Note from Matt & The Tàberg Falls Team */}
+        <ThankYouSection />
       </div>
     </div>
   );

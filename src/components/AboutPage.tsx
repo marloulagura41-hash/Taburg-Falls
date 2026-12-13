@@ -10,7 +10,7 @@ interface AboutPageProps {
 
 export const AboutPage: React.FC<AboutPageProps> = ({ onGoToStays }) => {
   return (
-    <div className="max-w-[1120px] mx-auto px-6 pt-16 sm:pt-20 pb-24 space-y-20">
+    <div className="max-w-[1120px] mx-auto px-4 sm:px-6 pt-12 sm:pt-20 pb-20 sm:pb-24 space-y-14 sm:space-y-20">
       {/* Header */}
       <div className="text-center max-w-2xl mx-auto">
         <div className="flex items-center justify-center gap-4 text-xs tracking-[0.22em] text-[#D4B787] mb-4">
@@ -30,8 +30,8 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onGoToStays }) => {
       </div>
 
       {/* Story Split */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
-        <div className="lg:col-span-6 aspect-[4/3] lg:aspect-auto min-h-[360px] overflow-hidden bg-[#121712] border border-white/10">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 items-stretch">
+        <div className="lg:col-span-6 aspect-[4/3] lg:aspect-auto min-h-[240px] sm:min-h-[360px] overflow-hidden bg-[#121712] border border-white/10">
           <VillaImage
             src="/photos/site/story-firepit-dusk.webp"
             alt="Evening firepit glow outside a mirrored villa at Tàberg Falls"
@@ -40,7 +40,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onGoToStays }) => {
           />
         </div>
 
-        <div className="lg:col-span-6 flex flex-col justify-center space-y-6 bg-[#1F2A1F]/80 border border-white/10 p-8 sm:p-10">
+        <div className="lg:col-span-6 flex flex-col justify-center space-y-6 bg-[#1F2A1F]/80 border border-white/10 p-6 sm:p-10">
           <div>
             <p className="text-xs tracking-wide text-[#D4B787] mb-2">
               Six Villas. A Waterfall. A River.
@@ -106,7 +106,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onGoToStays }) => {
       {/* Plan Your Stay Banner */}
       <div className="relative overflow-hidden border border-white/15 bg-[#1F2A1F]">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="lg:col-span-7 p-8 sm:p-12 flex flex-col justify-center space-y-5">
+          <div className="lg:col-span-7 p-6 sm:p-12 flex flex-col justify-center space-y-5">
             <div className="text-xs tracking-wide text-[#D4B787]">
               Direct Reservations
             </div>
@@ -126,7 +126,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onGoToStays }) => {
               </button>
             </div>
           </div>
-          <div className="lg:col-span-5 aspect-[16/10] lg:aspect-auto min-h-[260px] bg-[#121712]">
+          <div className="lg:col-span-5 aspect-[16/10] lg:aspect-auto min-h-[220px] sm:min-h-[260px] bg-[#121712]">
             <VillaImage
               src="/photos/site/cta-listing-1.webp"
               alt="Mirrored glass villa nestled in Tàberg Falls forest"

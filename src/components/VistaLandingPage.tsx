@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -6,21 +6,27 @@ import {
   ChevronRight,
   ShieldCheck,
 } from 'lucide-react';
-import { DRIVE_TIMES, TESTIMONIALS } from '../data/siteContent';
-import { SECURITY_DEPOSIT_HOLD, TAX_RATE, VILLAS } from '../data/villas';
+import { DRIVE_TIMES } from '../data/siteContent';
+import { SECURITY_DEPOSIT_HOLD, VILLAS } from '../data/villas';
 import { AvailabilityBlock, Villa } from '../types/booking';
 import {
+  calculateStayCharges,
+  calculateStayPricing,
   formatCurrency,
   formatCurrencyExact,
   formatDisplayDate,
-  getNightsBetween,
+  getMinStayForDate,
   isVillaAvailable,
   parseDateString,
   toDateString,
 } from '../utils/dates';
 import { AvailabilityCalendar } from './AvailabilityCalendar';
 import { FaqSection } from './FaqSection';
+import { GuestReviewsSection } from './GuestReviewsSection';
+import { InstagramFeedSection } from './InstagramFeedSection';
 import { TabergLocationMap } from './TabergLocationMap';
+import { ThankYouSection } from './ThankYouSection';
+import { VillaAmenitiesSection } from './VillaAmenitiesSection';
 import { VillaCard } from './VillaCard';
 import { VillaImage } from './VillaImage';
 
@@ -84,21 +90,44 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
     [vista.slug]
   );
   const [heroIdx, setHeroIdx] = useState(0);
+  const [heroPaused, setHeroPaused] = useState(false);
 
-  const nights = useMemo(
-    () => getNightsBetween(checkIn, checkOut),
-    [checkIn, checkOut]
+  useEffect(() => {
+    if (heroPaused) return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setHeroIdx((prev) => (prev + 1) % vista.images.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [heroPaused, vista.images.length]);
+
+  const stayPricing = useMemo(
+    () => calculateStayPricing(vista.slug, checkIn, checkOut, vista.basePrice),
+    [vista.slug, checkIn, checkOut, vista.basePrice]
+  );
+  const nights = stayPricing.nights;
+  const requiredMinNights = useMemo(
+    () => (checkIn ? getMinStayForDate(vista.slug, checkIn, vista.minNights) : vista.minNights),
+    [vista.slug, checkIn, vista.minNights]
   );
 
-  const datesValid = Boolean(checkIn && checkOut && nights >= vista.minNights);
+  const datesValid = Boolean(checkIn && checkOut && nights >= requiredMinNights);
   const available = useMemo(() => {
     if (!datesValid) return false;
     return isVillaAvailable(vista.slug, checkIn, checkOut, availabilityBlocks);
   }, [datesValid, vista.slug, checkIn, checkOut, availabilityBlocks]);
 
-  const staySubtotal = nights > 0 ? vista.basePrice * nights : vista.basePrice * 3;
-  const estimatedTax = Number((staySubtotal * TAX_RATE).toFixed(2));
-  const directTotal = Number((staySubtotal + estimatedTax).toFixed(2));
+  const staySubtotal = datesValid ? stayPricing.subtotal : vista.basePrice * 3;
+  const displayNightlyRate = datesValid ? stayPricing.averageNightlyRate : vista.basePrice;
+  const { otherFees, occupancyTax, salesTax, totalAmount: directTotal } = useMemo(
+    () => calculateStayCharges(staySubtotal),
+    [staySubtotal]
+  );
   const estimatedOtaFeeSaved = Math.round(staySubtotal * 0.14);
 
   const daysUntilCheckIn = useMemo(() => {
@@ -118,27 +147,34 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
   return (
     <div>
       {/* 1. Dedicated Signature Villa Hero */}
-      <section className="relative min-h-[78vh] flex items-end bg-[#151A14] overflow-hidden">
+      <section
+        className="relative min-h-[70vh] sm:min-h-[78vh] flex items-end bg-[#151A14] overflow-hidden"
+        onMouseEnter={() => setHeroPaused(true)}
+        onMouseLeave={() => setHeroPaused(false)}
+      >
         <div className="absolute inset-0">
-          {vista.images.map((src, idx) => (
-            <img
-              key={src}
-              src={src}
-              alt={`${vista.name} — real view ${idx + 1}`}
-              referrerPolicy="no-referrer"
-              loading={idx === 0 ? 'eager' : 'lazy'}
-              className={`absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-700 ${
-                idx === heroIdx ? 'opacity-100' : 'opacity-0'
-              }`}
-            />
-          ))}
+          {vista.images.map((src, idx) => {
+            const isActive = idx === heroIdx;
+            return (
+              <img
+                key={src}
+                src={src}
+                alt={`${vista.name} — real view ${idx + 1}`}
+                referrerPolicy="no-referrer"
+                loading={idx === 0 ? 'eager' : 'lazy'}
+                className={`absolute inset-0 w-full h-full object-cover object-center transition-[opacity,transform] duration-[5500ms] ease-out ${
+                  isActive ? 'opacity-100 scale-105' : 'opacity-0 scale-100 duration-1000'
+                }`}
+              />
+            );
+          })}
           <div
             className="absolute inset-0 bg-gradient-to-t from-[#151A14] via-[#151A14]/55 to-[#0E120D]/45"
             aria-hidden="true"
           />
         </div>
 
-        {/* Photo Switcher Arrows */}
+        {/* Edge Photo Switcher Arrows (shown only on ultra-wide screens where they sit clear of text) */}
         <button
           type="button"
           onClick={() =>
@@ -147,7 +183,7 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
             )
           }
           aria-label="Previous photo of The Vista"
-          className="absolute left-4 lg:left-8 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-[#151A14]/70 border border-white/20 text-[#F5F1E8] flex items-center justify-center hover:border-[#D3A976] transition-colors cursor-pointer"
+          className="hidden 2xl:flex absolute left-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-[#151A14]/70 border border-white/20 text-[#F5F1E8] items-center justify-center hover:border-[#D3A976] transition-colors cursor-pointer"
         >
           <ChevronLeft className="w-5 h-5" />
         </button>
@@ -159,13 +195,13 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
             )
           }
           aria-label="Next photo of The Vista"
-          className="absolute right-4 lg:right-8 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-[#151A14]/70 border border-white/20 text-[#F5F1E8] flex items-center justify-center hover:border-[#D3A976] transition-colors cursor-pointer"
+          className="hidden 2xl:flex absolute right-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-[#151A14]/70 border border-white/20 text-[#F5F1E8] items-center justify-center hover:border-[#D3A976] transition-colors cursor-pointer"
         >
           <ChevronRight className="w-5 h-5" />
         </button>
 
-        <div className="relative z-10 max-w-[1120px] w-full mx-auto px-6 pt-24 pb-14">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end">
+        <div className="relative z-10 max-w-[1120px] w-full mx-auto px-4 sm:px-6 pt-16 sm:pt-24 pb-10 sm:pb-14">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-end">
             <div className="lg:col-span-8 space-y-4">
               <div className="flex flex-wrap items-center gap-2 text-xs tracking-[0.14em] text-[#D4B787]">
                 <span>Signature Flagship Villa</span>
@@ -178,22 +214,22 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
               <h1
                 className="font-display font-normal text-[#F5F1E8] tracking-tight leading-[1.12]"
                 style={{
-                  fontSize: 'clamp(2.25rem, 4.2vw, 3.75rem)',
+                  fontSize: 'clamp(2.1rem, 4.2vw, 3.75rem)',
                   textWrap: 'balance',
                 }}
               >
                 The Vista at Tàberg Falls
               </h1>
 
-              <p className="text-base font-light text-[#E4E7E1] max-w-2xl leading-relaxed">
+              <p className="text-sm sm:text-base font-light text-[#E4E7E1] max-w-2xl leading-relaxed">
                 {vista.description}
               </p>
 
-              <div className="pt-2 flex flex-wrap items-center gap-4">
+              <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4">
                 <button
                   type="button"
                   onClick={() => onReserveVista(vista)}
-                  className="px-7 py-3.5 bg-[#D3A976] text-[#151A14] text-sm font-semibold hover:bg-[#E0BC8E] transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-7 py-3.5 bg-[#D3A976] text-[#151A14] text-sm font-semibold hover:bg-[#E0BC8E] transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <span>Reserve The Vista</span>
                   <ArrowRight className="w-4 h-4" />
@@ -201,27 +237,56 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
                 <button
                   type="button"
                   onClick={scrollToCalendar}
-                  className="px-6 py-3.5 border border-white/25 bg-[#151A14]/70 text-[#F5F1E8] text-sm font-medium hover:border-[#D3A976] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-6 py-3.5 border border-white/25 bg-[#151A14]/70 text-[#F5F1E8] text-sm font-medium hover:border-[#D3A976] transition-colors whitespace-nowrap shrink-0 text-center cursor-pointer"
                 >
                   Check Open Dates
                 </button>
               </div>
             </div>
 
-            <div className="lg:col-span-4 bg-[#151A14]/85 backdrop-blur-sm border border-white/15 p-5 space-y-3">
+            <div className="lg:col-span-4 bg-[#151A14]/85 backdrop-blur-sm border border-white/15 p-4 sm:p-5 space-y-3">
               <div className="flex items-baseline justify-between">
                 <span className="text-xs text-[#A9B0A6]">Direct Nightly Rate</span>
                 <span className="font-mono-tabular text-2xl font-medium text-[#D3A976]">
-                  {formatCurrency(vista.basePrice)}
+                  From {formatCurrency(vista.basePrice)}
                   <span className="text-xs text-[#A9B0A6]"> / night</span>
                 </span>
               </div>
               <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs text-[#D5DAD2]">
-                <span>$0 cleaning fee</span>
-                <span aria-hidden="true">·</span>
-                <span>2-night min</span>
-                <span aria-hidden="true">·</span>
-                <span>Photo {heroIdx + 1}/{vista.images.length}</span>
+                <div className="flex items-center gap-2">
+                  <span>$0 cleaning fee</span>
+                  <span aria-hidden="true">·</span>
+                  <span>2-night min</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setHeroIdx((prev) =>
+                        prev === 0 ? vista.images.length - 1 : prev - 1
+                      )
+                    }
+                    aria-label="Previous photo of The Vista"
+                    className="w-6 h-6 border border-white/20 flex items-center justify-center text-[#F5F1E8] hover:border-[#D3A976] transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="font-mono-tabular px-1">
+                    {heroIdx + 1}/{vista.images.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setHeroIdx((prev) =>
+                        prev === vista.images.length - 1 ? 0 : prev + 1
+                      )
+                    }
+                    aria-label="Next photo of The Vista"
+                    className="w-6 h-6 border border-white/20 flex items-center justify-center text-[#F5F1E8] hover:border-[#D3A976] transition-colors cursor-pointer"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-5 gap-1.5 pt-1">
                 {vista.images.map((src, idx) => (
@@ -251,9 +316,9 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
 
       {/* Main Content Canvas */}
       <div className="tf-forest-canvas">
-        <div className="max-w-[1120px] mx-auto px-6 py-20 space-y-20">
+        <div className="max-w-[1120px] mx-auto px-4 sm:px-6 py-12 sm:py-20 space-y-14 sm:space-y-20">
           {/* 2. Signature Architecture & Sanctuary Mosaic */}
-          <section className="space-y-10">
+          <section className="space-y-8 sm:space-y-10">
             <div className="max-w-2xl">
               <div className="text-xs tracking-[0.18em] text-[#D4B787] mb-2">
                 Inside The Vista
@@ -266,32 +331,65 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
               </h2>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-stretch">
               <div className="lg:col-span-6 grid grid-cols-2 gap-3">
-                <div className="col-span-2 aspect-[16/10] overflow-hidden bg-[#121712] border border-white/10">
-                  <VillaImage
-                    src={vista.images[0]}
-                    alt="The Vista exterior mirrored glass reflecting trees"
-                    className="w-full h-full object-cover"
-                  />
+                <div className="relative col-span-2 aspect-[16/10] overflow-hidden bg-[#121712] border border-white/10 group">
+                  {vista.images.map((src, idx) => {
+                    const activeMosaic = idx === (heroIdx + 1) % vista.images.length;
+                    return (
+                      <img
+                        key={`mosaic-main-${src}`}
+                        src={src}
+                        alt={`The Vista architectural view ${idx + 1}`}
+                        referrerPolicy="no-referrer"
+                        className={`absolute inset-0 w-full h-full object-cover transition-[opacity,transform] duration-[5500ms] ease-out ${
+                          activeMosaic
+                            ? 'opacity-100 scale-105 group-hover:scale-110'
+                            : 'opacity-0 scale-100 duration-1000'
+                        }`}
+                      />
+                    );
+                  })}
                 </div>
-                <div className="aspect-[4/3] overflow-hidden bg-[#121712] border border-white/10">
-                  <VillaImage
-                    src={vista.images[3]}
-                    alt="The Vista private cedar hot tub overlooking the woods"
-                    className="w-full h-full object-cover"
-                  />
+                <div className="relative aspect-[4/3] overflow-hidden bg-[#121712] border border-white/10 group">
+                  {vista.images.map((src, idx) => {
+                    const activeLeft = idx === (heroIdx + 2) % vista.images.length;
+                    return (
+                      <img
+                        key={`mosaic-left-${src}`}
+                        src={src}
+                        alt={`The Vista outdoor & cedar tub view ${idx + 1}`}
+                        referrerPolicy="no-referrer"
+                        className={`absolute inset-0 w-full h-full object-cover transition-[opacity,transform] duration-[5500ms] ease-out ${
+                          activeLeft
+                            ? 'opacity-100 scale-105 group-hover:scale-110'
+                            : 'opacity-0 scale-100 duration-1000'
+                        }`}
+                      />
+                    );
+                  })}
                 </div>
-                <div className="aspect-[4/3] overflow-hidden bg-[#121712] border border-white/10">
-                  <VillaImage
-                    src={vista.images[2]}
-                    alt="The Vista interior king suite and panoramic windows"
-                    className="w-full h-full object-cover"
-                  />
+                <div className="relative aspect-[4/3] overflow-hidden bg-[#121712] border border-white/10 group">
+                  {vista.images.map((src, idx) => {
+                    const activeRight = idx === (heroIdx + 3) % vista.images.length;
+                    return (
+                      <img
+                        key={`mosaic-right-${src}`}
+                        src={src}
+                        alt={`The Vista sanctuary interior view ${idx + 1}`}
+                        referrerPolicy="no-referrer"
+                        className={`absolute inset-0 w-full h-full object-cover transition-[opacity,transform] duration-[5500ms] ease-out ${
+                          activeRight
+                            ? 'opacity-100 scale-105 group-hover:scale-110'
+                            : 'opacity-0 scale-100 duration-1000'
+                        }`}
+                      />
+                    );
+                  })}
                 </div>
               </div>
 
-              <div className="lg:col-span-6 flex flex-col justify-between bg-[#1F2A1F] border border-white/15 p-7 sm:p-9 space-y-6">
+              <div className="lg:col-span-6 flex flex-col justify-between bg-[#1F2A1F] border border-white/15 p-5 sm:p-9 space-y-6">
                 <div className="space-y-6">
                   {VISTA_PILLARS.map((pillar) => (
                     <div
@@ -322,11 +420,17 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
                     onClick={() => onReserveVista(vista)}
                     className="text-sm font-medium text-[#D3A976] border-b border-[#D3A976]/60 pb-0.5 hover:text-[#F5F1E8] transition-colors cursor-pointer"
                   >
-                    See full amenity list &amp; reserve
+                    Reserve The Vista
                   </button>
                 </div>
               </div>
             </div>
+
+            <VillaAmenitiesSection
+              villaName={vista.name}
+              featuredAmenities={vista.featuredAmenities}
+              amenities={vista.amenities}
+            />
           </section>
 
           {/* 3. Live Availability & Direct Booking Savings */}
@@ -347,9 +451,10 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
                 </p>
               </div>
 
-              <div className="bg-[#1F2A1F] border border-white/15 p-5 sm:p-6">
+              <div className="bg-[#1F2A1F] border border-white/15 p-3 sm:p-6">
                 <AvailabilityCalendar
                   villaSlug={vista.slug}
+                  nightlyRate={vista.basePrice}
                   minNights={vista.minNights}
                   checkIn={checkIn}
                   checkOut={checkOut}
@@ -359,33 +464,33 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-5 bg-[#1F2A1F] border border-white/15 p-6 sm:p-7 space-y-5">
-              <div className="flex items-baseline justify-between pb-3 border-b border-white/10">
+            <div className="lg:col-span-5 bg-[#1F2A1F] border border-white/15 p-4 sm:p-7 space-y-5">
+              <div className="flex items-baseline justify-between pb-3 border-b border-white/10 gap-3">
                 <div>
                   <div className="text-xs text-[#D4B787]">Direct Rate Advantage</div>
                   <h3 className="font-display text-2xl font-normal text-[#F5F1E8] mt-0.5">
                     Why Book Direct Here
                   </h3>
                 </div>
-                <span className="font-mono-tabular text-lg font-medium text-[#D3A976]">
-                  {formatCurrency(vista.basePrice)}/nt
+                <span className="font-mono-tabular text-lg font-medium text-[#D3A976] shrink-0">
+                  From {formatCurrency(vista.basePrice)}/nt
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 border border-white/15 bg-[#151A14] divide-x divide-white/15 text-xs">
-                <div className="p-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 border border-white/15 bg-[#151A14] text-xs">
+                <div className="p-2.5 border-r border-white/15">
                   <div className="text-[11px] text-[#A9B0A6]">Check-in</div>
                   <div className="font-mono-tabular font-medium text-[#F5F1E8] mt-0.5">
                     {checkIn ? formatDisplayDate(checkIn) : 'Select'}
                   </div>
                 </div>
-                <div className="p-2.5">
+                <div className="p-2.5 sm:border-r border-white/15">
                   <div className="text-[11px] text-[#A9B0A6]">Check-out</div>
                   <div className="font-mono-tabular font-medium text-[#F5F1E8] mt-0.5">
                     {checkOut ? formatDisplayDate(checkOut) : 'Select'}
                   </div>
                 </div>
-                <div className="p-2.5">
+                <div className="p-2.5 col-span-2 sm:col-span-1 border-t sm:border-t-0 border-white/15">
                   <label
                     htmlFor="vista-landing-guests"
                     className="block text-[11px] text-[#A9B0A6]"
@@ -407,15 +512,28 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
               <div className="space-y-2 text-sm pt-1">
                 <div className="flex justify-between text-[#D0D5CE]">
                   <span>
-                    {formatCurrency(vista.basePrice)} × {datesValid ? nights : 3} nights
+                    {datesValid && stayPricing.hasVariableRates ? 'Avg ' : ''}
+                    {formatCurrency(displayNightlyRate)} × {datesValid ? nights : 3} nights
                   </span>
                   <span className="font-mono-tabular">
                     {formatCurrencyExact(staySubtotal)}
                   </span>
                 </div>
                 <div className="flex justify-between text-[#D0D5CE]">
-                  <span>Cleaning Fee</span>
-                  <span className="font-mono-tabular text-[#89C494]">$0.00</span>
+                  <span>Other fees</span>
+                  <span className="font-mono-tabular">{formatCurrency(otherFees)}</span>
+                </div>
+                <div className="flex justify-between text-[#D0D5CE]">
+                  <span>Occupancy tax</span>
+                  <span className="font-mono-tabular">
+                    {formatCurrencyExact(occupancyTax)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[#D0D5CE]">
+                  <span>Sales tax</span>
+                  <span className="font-mono-tabular">
+                    {formatCurrencyExact(salesTax)}
+                  </span>
                 </div>
                 <div className="flex justify-between text-[#D0D5CE]">
                   <span>Third-Party Booking Platform Fees</span>
@@ -423,14 +541,8 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
                     ~{formatCurrency(estimatedOtaFeeSaved)} saved
                   </span>
                 </div>
-                <div className="flex justify-between text-[#D0D5CE]">
-                  <span>NY &amp; Oneida Taxes (12%)</span>
-                  <span className="font-mono-tabular">
-                    {formatCurrencyExact(estimatedTax)}
-                  </span>
-                </div>
                 <div className="flex justify-between pt-2.5 border-t border-white/10 font-semibold text-[#F5F1E8]">
-                  <span>Estimated Direct Total</span>
+                  <span>Total</span>
                   <span className="font-mono-tabular text-[#D3A976]">
                     {formatCurrencyExact(directTotal)}
                   </span>
@@ -468,7 +580,7 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
                 >
                   {datesValid && available
                     ? `Reserve The Vista · ${formatCurrencyExact(directTotal)}`
-                    : 'Open The Vista Booking & Add-Ons'}
+                    : 'Open The Vista Booking'}
                 </button>
                 <button
                   type="button"
@@ -530,7 +642,7 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-7">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 lg:gap-7">
               {sisterVillas.map((otherVilla) => {
                 const otherAvail = datesValid
                   ? isVillaAvailable(otherVilla.slug, checkIn, checkOut, availabilityBlocks)
@@ -549,41 +661,16 @@ export const VistaLandingPage: React.FC<VistaLandingPageProps> = ({
             </div>
           </section>
 
-          <section className="pt-16 border-t border-white/15">
-            <div className="max-w-xl mb-8">
-              <div className="text-xs tracking-[0.18em] text-[#D4B787] mb-2">
-                Guest Reviews
-              </div>
-              <h2 className="font-display text-3xl sm:text-4xl font-normal text-[#F5F1E8]">
-                Trusted by couples who came to slow down.
-              </h2>
-            </div>
+          <GuestReviewsSection />
+        </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-7">
-              {TESTIMONIALS.map((t) => (
-                <blockquote
-                  key={t.name}
-                  className="bg-[#1F2A1F] border border-white/10 p-7 flex flex-col justify-between space-y-6"
-                >
-                  <p className="text-sm font-light text-[#D5DAD2] leading-relaxed">
-                    “{t.quote}”
-                  </p>
-                  <footer className="pt-4 border-t border-white/10 flex items-center gap-3">
-                    <div className="w-9 h-9 bg-[#D3A976] text-[#151A14] font-display font-semibold flex items-center justify-center shrink-0">
-                      {t.initial}
-                    </div>
-                    <div>
-                      <div className="text-sm font-medium text-[#F5F1E8]">{t.name}</div>
-                      <div className="text-xs text-[#A9B0A6]">{t.stayLabel}</div>
-                    </div>
-                  </footer>
-                </blockquote>
-              ))}
-            </div>
-          </section>
+        <InstagramFeedSection />
 
+        <div className="max-w-[1120px] mx-auto px-4 sm:px-6 pb-16 sm:pb-20 [&>#faq]:mt-0 [&>#faq]:border-t-0 [&>#faq]:pt-14">
           <FaqSection />
         </div>
+
+        <ThankYouSection />
       </div>
     </div>
   );

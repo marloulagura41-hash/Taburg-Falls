@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { User, signInWithPopup, signOut } from 'firebase/auth';
+import { User, signOut } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -31,10 +31,11 @@ import {
   ADMIN_EMAIL,
   auth,
   db,
-  googleProvider,
+  formatGoogleAuthError,
   handleFirestoreError,
   isHostAdminEmail,
   OperationType,
+  signInWithGoogleBasic,
 } from '../firebase';
 import {
   AvailabilityBlock,
@@ -253,11 +254,11 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const handleAdminSignIn = async () => {
     setFeedback(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithGoogleBasic();
     } catch (err) {
       setFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Unable to sign in with Google.',
+        text: formatGoogleAuthError(err),
       });
     }
   };
@@ -724,7 +725,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
                   >
                     <option value="the-vista">The Vista Flagship (Default Landing Page)</option>
                     <option value="stays">All 6 Stays Availability Page</option>
-                    <option value="home">Resort Overview Page</option>
+                    <option value="home">Villas Overview Page</option>
                   </select>
                 </div>
                 <div>

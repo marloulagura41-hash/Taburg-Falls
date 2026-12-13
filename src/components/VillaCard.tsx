@@ -62,17 +62,17 @@ export const VillaCard: React.FC<VillaCardProps> = ({
           type="button"
           onClick={handlePrev}
           aria-label={`Previous photo of ${villa.shortName}`}
-          className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-[#151A14]/75 backdrop-blur-xs border border-white/20 text-[#F5F1E8] flex items-center justify-center hover:bg-[#151A14] hover:border-[#D3A976] transition-colors cursor-pointer"
+          className="absolute left-3 top-1/2 -translate-y-1/2 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#151A14]/75 backdrop-blur-xs border border-white/20 text-[#F5F1E8] flex items-center justify-center hover:bg-[#151A14] hover:border-[#D3A976] transition-colors cursor-pointer"
         >
-          <ChevronLeft className="w-5 h-5" />
+          <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
         </button>
         <button
           type="button"
           onClick={handleNext}
           aria-label={`Next photo of ${villa.shortName}`}
-          className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-[#151A14]/75 backdrop-blur-xs border border-white/20 text-[#F5F1E8] flex items-center justify-center hover:bg-[#151A14] hover:border-[#D3A976] transition-colors cursor-pointer"
+          className="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#151A14]/75 backdrop-blur-xs border border-white/20 text-[#F5F1E8] flex items-center justify-center hover:bg-[#151A14] hover:border-[#D3A976] transition-colors cursor-pointer"
         >
-          <ChevronRight className="w-5 h-5" />
+          <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
         </button>
 
         <div className="absolute inset-x-4 bottom-3 flex items-center justify-between text-xs text-[#F5F1E8]">
@@ -86,8 +86,8 @@ export const VillaCard: React.FC<VillaCardProps> = ({
       </div>
 
       {/* Card Body matching .st-card-body */}
-      <div className="p-6 sm:px-7 sm:py-6 flex flex-col flex-1">
-        <h2 className="font-display text-[1.45rem] font-normal text-[#F5F1E8] leading-[1.25] mb-2">
+      <div className="p-5 sm:px-7 sm:py-6 flex flex-col flex-1">
+        <h2 className="font-display text-[1.35rem] sm:text-[1.45rem] font-normal text-[#F5F1E8] leading-[1.25] mb-2">
           {villa.name}
         </h2>
 
@@ -107,19 +107,34 @@ export const VillaCard: React.FC<VillaCardProps> = ({
           {villa.description}
         </p>
 
-        {/* Footer: Price & Action Link */}
+        {/* Footer: Clear Nightly Rate & Action Link */}
         <div className="mt-auto pt-3 border-t border-white/10 flex items-center justify-between gap-4">
           <div>
-            <div className="text-sm font-medium text-[#D3A976] font-mono-tabular">
-              {hasSelectedDates && nights >= villa.minNights
-                ? `${formatCurrency(staySubtotal)} · ${nights} nights`
-                : `From ${formatCurrency(villa.basePrice)} / night`}
-            </div>
-            <div className="text-[11px] text-[#A9B0A6] mt-0.5">
-              {hasSelectedDates && nights >= villa.minNights
-                ? `${formatCurrency(villa.basePrice)}/night · $0 cleaning fee`
-                : `${villa.minNights}-night minimum · Direct rate`}
-            </div>
+            {hasSelectedDates && nights >= villa.minNights ? (
+              <>
+                <div className="text-base font-semibold text-[#D3A976] font-mono-tabular">
+                  {formatCurrency(staySubtotal)}{' '}
+                  <span className="text-xs font-normal text-[#D0D5CE]">
+                    · {nights} nights
+                  </span>
+                </div>
+                <div className="text-[11px] text-[#A9B0A6] mt-0.5">
+                  From {formatCurrency(villa.basePrice)}/night · $0 cleaning fee
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="font-mono-tabular text-[#D3A976]">
+                  <span className="text-lg font-semibold">
+                    From {formatCurrency(villa.basePrice)}
+                  </span>
+                  <span className="text-xs font-normal text-[#A9B0A6]"> / night</span>
+                </div>
+                <div className="text-[11px] text-[#A9B0A6] mt-0.5">
+                  {villa.minNights}-night minimum · $0 cleaning fee
+                </div>
+              </>
+            )}
           </div>
 
           <button

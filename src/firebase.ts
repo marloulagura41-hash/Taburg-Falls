@@ -22,6 +22,12 @@ export async function signInWithGoogleBasic(): Promise<User> {
 
 export function formatGoogleAuthError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err || '');
+  if (raw.includes('auth/unauthorized-domain')) {
+    return `Google sign-in is not enabled for ${window.location.hostname}. The site owner needs to add this domain to Firebase Authentication’s authorized domains.`;
+  }
+  if (raw.includes('auth/popup-blocked')) {
+    return 'Your browser blocked Google sign-in. Allow pop-ups for this site and try again.';
+  }
   if (raw.includes('popup-closed-by-user') || raw.includes('cancelled-popup-request')) {
     return 'Google sign-in was closed before completing. Please try signing in again.';
   }

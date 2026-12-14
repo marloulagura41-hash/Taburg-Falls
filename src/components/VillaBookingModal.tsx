@@ -135,6 +135,7 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
 
   const [submitting, setSubmitting] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
+  const [googleSignInError, setGoogleSignInError] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [promoCodeInput, setPromoCodeInput] = useState('');
   const [promoMessage, setPromoMessage] = useState('');
@@ -222,6 +223,7 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
   );
 
   const handleGoogleSignIn = async () => {
+    setGoogleSignInError('');
     setErrorMessage('');
     setAuthLoading(true);
     try {
@@ -233,7 +235,7 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
       }
       if (!guestEmail && signedInUser.email) setGuestEmail(signedInUser.email);
     } catch (err) {
-      setErrorMessage(formatGoogleAuthError(err));
+      setGoogleSignInError(formatGoogleAuthError(err));
     } finally {
       setAuthLoading(false);
     }
@@ -368,7 +370,7 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
 
     setSubmitting(true);
 
-    let activeUser = user;
+    let activeUser = auth.currentUser || user;
     if (!activeUser) {
       try {
         activeUser = await signInWithGoogleBasic();
@@ -577,6 +579,7 @@ export const VillaBookingModal: React.FC<VillaBookingModalProps> = ({
           onFillTestCard={handleFillTestCard}
           isUserSignedIn={!!user}
           authLoading={authLoading}
+          googleSignInError={googleSignInError}
           onGoogleSignIn={() => void handleGoogleSignIn()}
           submitting={submitting}
           errorMessage={errorMessage}

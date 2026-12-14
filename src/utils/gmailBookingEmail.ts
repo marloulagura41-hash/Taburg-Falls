@@ -91,24 +91,12 @@ export async function sendAutomaticBookingEmail(
         Authorization: `Bearer ${idToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        confirmationCode: reservation.confirmationCode,
-        villaName: reservation.villaName,
-        checkIn: reservation.checkIn,
-        checkOut: reservation.checkOut,
-        nights: reservation.nights,
-        guests: reservation.guests,
-        guestName: reservation.guestName,
-        guestEmail: reservation.guestEmail,
-        guestPhone: reservation.guestPhone,
-        specialRequests: reservation.specialRequests,
-        paymentSummary: reservation.paymentSummary,
-        totalAmount: reservation.totalAmount,
-        amountPaidNow: reservation.amountPaidNow,
-        balanceDue: reservation.balanceDue,
-        securityDeposit: reservation.securityDeposit,
-      }),
+      body: JSON.stringify({ reservationId: reservation.id }),
     });
+
+    if (response.status === 429) {
+      return { ok: false, error: 'Too many email attempts. Wait a few minutes, then retry.' };
+    }
 
     const data = (await response.json().catch(() => ({}))) as {
       ok?: boolean;

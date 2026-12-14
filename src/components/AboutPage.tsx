@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight } from './Icons';
 import { DRIVE_TIMES } from '../data/siteContent';
 import { TabergLocationMap } from './TabergLocationMap';
 import { VillaImage } from './VillaImage';

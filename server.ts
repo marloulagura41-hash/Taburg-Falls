@@ -6,7 +6,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import nodemailer from 'nodemailer';
-import { createServer as createViteServer } from 'vite';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -549,9 +548,9 @@ async function startServer(): Promise<void> {
     }
   });
 
-  if (process.env.NODE_ENV === 'production') {
+  const serveStaticDist = () => {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(express.static(distDir, { maxAge: '1d' }));
     app.get('/{*splat}', (req: Request, res: Response, next) => {
       if (req.path.startsWith('/api/')) {
         next();
@@ -559,12 +558,21 @@ async function startServer(): Promise<void> {
       }
       res.sendFile(path.join(distDir, 'index.html'));
     });
+  };
+
+  if (process.env.NODE_ENV === 'production') {
+    serveStaticDist();
   } else {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
+    try {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } catch {
+      serveStaticDist();
+    }
   }
 
   app.listen(PORT, '0.0.0.0', () => {

@@ -11,7 +11,7 @@ import {
   Mail,
   ShieldCheck,
   X,
-} from 'lucide-react';
+} from './Icons';
 import { SECURITY_DEPOSIT_HOLD } from '../data/villas';
 import {
   auth,

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, MapPin } from './Icons';
 import { DRIVE_TIMES, LOCAL_FAVORITES } from '../data/siteContent';
 import { VILLAS } from '../data/villas';
 import { AvailabilityBlock, Villa } from '../types/booking';

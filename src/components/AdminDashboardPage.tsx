@@ -25,7 +25,7 @@ import {
   ShieldCheck,
   Unlock,
   X,
-} from 'lucide-react';
+} from './Icons';
 import { VILLAS } from '../data/villas';
 import {
   ADMIN_EMAIL,

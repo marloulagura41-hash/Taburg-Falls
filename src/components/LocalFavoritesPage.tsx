@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ExternalLink, MapPin, Phone } from 'lucide-react';
+import { ExternalLink, MapPin, Phone } from './Icons';
 import { LOCAL_FAVORITES } from '../data/siteContent';
 import { VillaImage } from './VillaImage';
 

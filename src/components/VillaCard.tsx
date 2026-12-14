@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from './Icons';
 import { Villa } from '../types/booking';
 import { formatCurrency } from '../utils/dates';
 import { VillaImage } from './VillaImage';

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
-import { MapPin, Menu, X } from 'lucide-react';
+import { MapPin, Menu, X } from './components/Icons';
 import { AboutPage } from './components/AboutPage';
 import { AdminDashboardPage } from './components/AdminDashboardPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -344,8 +344,8 @@ function TabergFallsWebsite() {
   return (
     <div className="min-h-screen bg-[#151A14] text-[#F5F1E8] flex flex-col overflow-x-clip">
       {gmpQuotaExceeded && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
-          <span>
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2 text-xs md:text-sm sticky top-0 z-50 shadow-sm flex items-center justify-center gap-3">
+          <span className="text-center">
             Google Maps Platform quota reached. If you are the app owner, visit{' '}
             <a
               href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
@@ -357,6 +357,14 @@ function TabergFallsWebsite() {
             </a>{' '}
             for instructions to update your account.
           </span>
+          <button
+            type="button"
+            onClick={() => setGmpQuotaExceeded(false)}
+            aria-label="Dismiss map notice"
+            className="p-1 text-amber-900/70 hover:text-amber-950 shrink-0 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 

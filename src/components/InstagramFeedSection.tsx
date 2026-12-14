@@ -7,7 +7,7 @@ import {
   Instagram,
   MessageCircle,
   Video,
-} from 'lucide-react';
+} from './Icons';
 import { INSTAGRAM_POSTS, INSTAGRAM_PROFILE } from '../data/siteContent';
 
 const ProfileAvatar: React.FC<{ size?: 'sm' | 'lg' }> = ({ size = 'lg' }) => {

@@ -9,7 +9,7 @@ import {
   Lock,
   ShieldCheck,
   Smartphone,
-} from 'lucide-react';
+} from './Icons';
 import { SECURITY_DEPOSIT_HOLD } from '../data/villas';
 import { PaymentMethod, PaymentPlan, Villa } from '../types/booking';
 import {

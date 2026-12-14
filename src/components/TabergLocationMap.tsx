@@ -12,7 +12,7 @@ import {
   useApiLoadingStatus,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
-import { Compass, ExternalLink, MapPin, Navigation } from 'lucide-react';
+import { Compass, ExternalLink, MapPin, Navigation } from './Icons';
 import { VillaImage } from './VillaImage';
 
 const MAPS_API_KEY =
@@ -227,7 +227,16 @@ const TabergMapCanvas: React.FC<TabergMapCanvasProps> = ({ compact = false }) =>
     setCameraProps(ev.detail);
   }, []);
 
+  const [quotaReached, setQuotaReached] = useState<boolean>(false);
+
+  useEffect(() => {
+    const handleQuota = () => setQuotaReached(true);
+    window.addEventListener('gmp-quota-exceeded', handleQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', handleQuota);
+  }, []);
+
   if (
+    quotaReached ||
     apiStatus === APILoadingStatus.FAILED ||
     apiStatus === APILoadingStatus.AUTH_FAILURE
   ) {
@@ -385,13 +394,36 @@ interface TabergLocationMapProps {
 export const TabergLocationMap: React.FC<TabergLocationMapProps> = ({
   compact = false,
 }) => {
-  if (!MAPS_API_KEY) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [shouldLoadMap, setShouldLoadMap] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!MAPS_API_KEY || shouldLoadMap) return;
+    const node = containerRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setShouldLoadMap(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShouldLoadMap(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '250px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [shouldLoadMap]);
+
+  if (!MAPS_API_KEY || !shouldLoadMap) {
     return (
-      <div className="border border-white/15 bg-[#121712] overflow-hidden">
+      <div ref={containerRef} className="border border-white/15 bg-[#121712] overflow-hidden">
         <VillaImage
           src="/photos/site/topo-map.webp"
           alt="Topographic map of Tàberg Falls in the Adirondack foothills, New York"
-          className="w-full h-auto object-cover"
+          className="w-full h-[340px] object-cover"
         />
         <div className="bg-[#151A14] border-t border-white/10 px-4 py-3 flex items-center justify-between gap-3 text-xs">
           <span className="text-[#D0D5CE]">
@@ -412,13 +444,15 @@ export const TabergLocationMap: React.FC<TabergLocationMapProps> = ({
   }
 
   return (
-    <APIProvider
-      apiKey={MAPS_API_KEY}
-      libraries={['places', 'marker']}
-      language="en"
-      region="US"
-    >
-      <TabergMapCanvas compact={compact} />
-    </APIProvider>
+    <div ref={containerRef}>
+      <APIProvider
+        apiKey={MAPS_API_KEY}
+        libraries={['places', 'marker']}
+        language="en"
+        region="US"
+      >
+        <TabergMapCanvas compact={compact} />
+      </APIProvider>
+    </div>
   );
 };

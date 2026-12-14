@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Star } from './Icons';
 import { TESTIMONIALS, Testimonial } from '../data/siteContent';
 
 const GoogleMark: React.FC = () => (

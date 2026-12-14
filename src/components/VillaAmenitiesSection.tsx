@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, X } from 'lucide-react';
+import { CheckCircle2, X } from './Icons';
 
 interface VillaAmenitiesSectionProps {
   villaName: string;

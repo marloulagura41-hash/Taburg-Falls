@@ -5,7 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ShieldCheck,
-} from 'lucide-react';
+} from './Icons';
 import { DRIVE_TIMES } from '../data/siteContent';
 import { SECURITY_DEPOSIT_HOLD, VILLAS } from '../data/villas';
 import { AvailabilityBlock, Villa } from '../types/booking';

@@ -1,11 +1,41 @@
-import { LIVE_PROPERTY_CALENDARS } from '../data/livePropertyCalendars';
+import {
+  LIVE_PROPERTY_CALENDARS,
+  LiveVillaCalendarData,
+} from '../data/livePropertyCalendars';
 import { AvailabilityBlock, VillaSlug } from '../types/booking';
 
-const BOOKED_DATE_SETS: Partial<Record<VillaSlug, Set<string>>> = {};
+export const RESERVATION_RESET_CUTOFF_MS = Date.parse('2026-12-14T08:58:35.000Z');
+
+export function isBeforeReservationResetCutoff(createdAt: unknown): boolean {
+  if (!createdAt || typeof createdAt !== 'object') return false;
+  const ts = createdAt as { toMillis?: () => number; seconds?: number };
+  if (typeof ts.toMillis === 'function') {
+    return ts.toMillis() < RESERVATION_RESET_CUTOFF_MS;
+  }
+  if (typeof ts.seconds === 'number') {
+    return ts.seconds * 1000 < RESERVATION_RESET_CUTOFF_MS;
+  }
+  return false;
+}
+
+let activeCalendars: Record<VillaSlug, LiveVillaCalendarData> = {
+  ...LIVE_PROPERTY_CALENDARS,
+};
+let BOOKED_DATE_SETS: Partial<Record<VillaSlug, Set<string>>> = {};
+
+export function applyLivePropertyCalendars(
+  calendars: Partial<Record<VillaSlug, LiveVillaCalendarData>>
+): void {
+  activeCalendars = {
+    ...activeCalendars,
+    ...calendars,
+  };
+  BOOKED_DATE_SETS = {};
+}
 
 function getBookedSet(villaSlug: VillaSlug): Set<string> {
   if (!BOOKED_DATE_SETS[villaSlug]) {
-    BOOKED_DATE_SETS[villaSlug] = new Set(LIVE_PROPERTY_CALENDARS[villaSlug]?.booked || []);
+    BOOKED_DATE_SETS[villaSlug] = new Set(activeCalendars[villaSlug]?.booked || []);
   }
   return BOOKED_DATE_SETS[villaSlug]!;
 }
@@ -87,7 +117,7 @@ export function getNightlyRateForDate(
   dateStr: string,
   fallbackRate: number
 ): number {
-  const price = LIVE_PROPERTY_CALENDARS[villaSlug]?.prices[dateStr];
+  const price = activeCalendars[villaSlug]?.prices[dateStr];
   return typeof price === 'number' ? price : fallbackRate;
 }
 
@@ -96,7 +126,7 @@ export function getMinStayForDate(
   dateStr: string,
   fallbackMinNights: number
 ): number {
-  const min = LIVE_PROPERTY_CALENDARS[villaSlug]?.minStays[dateStr];
+  const min = activeCalendars[villaSlug]?.minStays[dateStr];
   return typeof min === 'number' && min > fallbackMinNights ? min : fallbackMinNights;
 }
 

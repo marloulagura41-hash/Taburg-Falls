@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { User } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
-import { Calendar, Check, X } from './Icons';
+import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { Calendar, Check, Mail, X } from './Icons';
 import { VILLAS } from '../data/villas';
 import {
   db,
@@ -20,7 +20,6 @@ interface MyBookingsDrawerProps {
   reservations: Reservation[];
   loading: boolean;
   onClose: () => void;
-  onCancelled: (reservationId: string) => void;
   onUpdatedNote: (reservationId: string, specialRequests: string) => void;
 }
 
@@ -30,13 +29,11 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
   reservations,
   loading,
   onClose,
-  onCancelled,
   onUpdatedNote,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
 
   if (!open) return null;
@@ -73,45 +70,20 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
     }
   };
 
-  const PAID_CANCEL_NOTICE =
-    'You cannot cancel a booking once payment has been made. Kindly contact Tàberg Falls at info@tabergfalls.com for assistance.';
-
-  const handleCancelReservation = async (res: Reservation) => {
-    if (res.amountPaidNow > 0) {
-      setConfirmCancelId(null);
-      setFeedback(PAID_CANCEL_NOTICE);
-      return;
-    }
-    setBusyId(res.id);
-    setFeedback('');
-    const path = `reservations/${res.id}`;
-    try {
-      const availRef = doc(db, 'availability', res.id);
-      const availSnap = await getDoc(availRef);
-
-      const batch = writeBatch(db);
-      batch.update(doc(db, 'reservations', res.id), {
-        status: 'cancelled',
-        updatedAt: serverTimestamp(),
-      });
-      if (availSnap.exists()) {
-        batch.update(availRef, {
-          status: 'cancelled',
-          updatedAt: serverTimestamp(),
-        });
-      }
-      await batch.commit();
-      onCancelled(res.id);
-      setConfirmCancelId(null);
-    } catch (err) {
-      try {
-        handleFirestoreError(err, OperationType.UPDATE, path);
-      } catch {
-        setFeedback(PAID_CANCEL_NOTICE);
-      }
-    } finally {
-      setBusyId(null);
-    }
+  const buildCancelContactHref = (res: Reservation) => {
+    const subject = `Cancellation Request — ${res.confirmationCode} (${res.villaName})`;
+    const body = [
+      'Hello Tàberg Falls Team,',
+      '',
+      'I would like to request and confirm cancellation for the following reservation:',
+      `Confirmation Code: ${res.confirmationCode}`,
+      `Villa: ${res.villaName}`,
+      `Dates: ${formatDisplayDate(res.checkIn)} – ${formatDisplayDate(res.checkOut)} (${res.nights} nights)`,
+      `Guest Name: ${res.guestName}`,
+      '',
+      'Thank you.',
+    ].join('\n');
+    return `mailto:info@tabergfalls.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   };
 
   return (
@@ -119,13 +91,13 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
       className="fixed inset-0 z-50 bg-[#0A0D09]/75 backdrop-blur-xs flex justify-end"
       role="dialog"
       aria-modal="true"
-      aria-label="My Reservations"
+      aria-label="My Bookings"
     >
       <div className="w-full max-w-xl bg-[#151A14] text-[#F5F1E8] h-full overflow-y-auto border-l border-white/15 flex flex-col">
         <div className="sticky top-0 z-10 bg-[#151A14]/95 backdrop-blur-md border-b border-white/15 px-4 sm:px-6 py-4 sm:py-5 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h2 className="font-display text-2xl font-normal text-[#F5F1E8]">
-              My Reservations
+              My Bookings
             </h2>
             {user && (
               <p className="text-xs text-[#A9B0A6] mt-0.5 truncate">{user.email}</p>
@@ -134,7 +106,7 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close reservations drawer"
+            aria-label="Close bookings drawer"
             className="w-9 h-9 flex items-center justify-center border border-white/20 bg-[#1F2A1F] text-[#F5F1E8] hover:bg-[#2B392B] transition-colors shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -142,7 +114,6 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
         </div>
 
         <div className="p-4 sm:p-6 flex-1 space-y-5">
-
           {feedback && (
             <div className="p-3 bg-[#47211B] border border-[#8C3B2B] text-xs text-[#F5C5B8]">
               {feedback}
@@ -153,10 +124,10 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
             <div className="bg-[#1F2A1F] border border-white/15 p-6 sm:p-8 text-center space-y-4">
               <Calendar className="w-8 h-8 text-[#D3A976] mx-auto stroke-[1.5]" />
               <h3 className="font-display text-2xl font-normal text-[#F5F1E8]">
-                Access Your Tàberg Falls Stays
+                View Your Tàberg Falls Bookings
               </h3>
               <p className="text-sm font-light text-[#D0D5CE] leading-relaxed">
-                Sign in with the Google account used at checkout to view confirmation codes, update arrival notes, or release reserved dates.
+                Sign in with the Google account you used when reserving to see your confirmation codes, stay dates, payment details, and arrival notes.
               </p>
               <button
                 type="button"
@@ -168,15 +139,15 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
             </div>
           ) : loading ? (
             <div className="py-12 text-center text-sm text-[#A9B0A6]">
-              Loading your reservations...
+              Loading your bookings...
             </div>
           ) : reservations.length === 0 ? (
             <div className="bg-[#1F2A1F] border border-white/15 p-8 text-center space-y-3">
               <h3 className="font-display text-2xl font-normal text-[#F5F1E8]">
-                No stays reserved yet
+                No bookings yet
               </h3>
               <p className="text-sm font-light text-[#D0D5CE]">
-                Choose your dates on any of the six mirror villas to book direct with instant confirmation.
+                Choose your dates on any of the six mirror villas to reserve direct and see your booking details here.
               </p>
               <button
                 type="button"
@@ -192,7 +163,7 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
               const isActive = res.status === 'pending' || res.status === 'confirmed';
               const statusLabel =
                 res.status === 'pending'
-                  ? 'Pending Approval'
+                  ? 'Reserved · Pending Confirmation'
                   : res.status === 'confirmed'
                   ? 'Confirmed'
                   : res.status === 'declined'
@@ -229,7 +200,7 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
                             {res.villaName}
                           </h3>
                         </div>
-                        <span className={`text-xs font-medium ${statusClass}`}>
+                        <span className={`text-xs font-medium text-right ${statusClass}`}>
                           {statusLabel}
                         </span>
                       </div>
@@ -273,7 +244,7 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
                               onClick={() => setEditingId(null)}
                               className="px-3 py-1.5 text-xs text-[#A9B0A6] hover:text-[#F5F1E8] cursor-pointer"
                             >
-                              Cancel
+                              Close
                             </button>
                           </div>
                         </div>
@@ -286,7 +257,7 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
                       )}
 
                       {isActive && editingId !== res.id && (
-                        <div className="pt-2 border-t border-white/10 space-y-2.5">
+                        <div className="pt-3 border-t border-white/10 space-y-2.5">
                           <div className="flex flex-wrap items-center justify-between gap-3">
                             <button
                               type="button"
@@ -299,64 +270,25 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
                               Edit arrival note
                             </button>
 
-                            {confirmCancelId === res.id ? (
-                              res.amountPaidNow > 0 ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmCancelId(null)}
-                                  className="text-xs text-[#A9B0A6] hover:text-[#F5F1E8] cursor-pointer"
-                                >
-                                  Dismiss
-                                </button>
-                              ) : (
-                                <div className="flex items-center gap-2">
-                                  <button
-                                    type="button"
-                                    disabled={busyId === res.id}
-                                    onClick={() => handleCancelReservation(res)}
-                                    className="px-2.5 py-1 bg-[#8C3B2B] text-white text-xs font-medium cursor-pointer disabled:opacity-50"
-                                  >
-                                    {busyId === res.id ? 'Cancelling...' : 'Confirm Cancel'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmCancelId(null)}
-                                    className="text-xs text-[#A9B0A6] cursor-pointer"
-                                  >
-                                    Keep
-                                  </button>
-                                </div>
-                              )
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (res.amountPaidNow > 0) {
-                                    setConfirmCancelId(res.id);
-                                    setFeedback(PAID_CANCEL_NOTICE);
-                                  } else {
-                                    setConfirmCancelId(res.id);
-                                  }
-                                }}
-                                className="text-xs font-medium text-[#E8A899] hover:underline underline-offset-4 cursor-pointer"
-                              >
-                                Cancel stay
-                              </button>
-                            )}
+                            <a
+                              href={buildCancelContactHref(res)}
+                              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#D0D5CE] hover:text-[#D3A976] transition-colors"
+                            >
+                              <Mail className="w-3.5 h-3.5 text-[#D3A976]" />
+                              <span>Contact Tàberg Falls</span>
+                            </a>
                           </div>
 
-                          {confirmCancelId === res.id && res.amountPaidNow > 0 && (
-                            <div className="p-2.5 bg-[#47211B]/80 border border-[#8C3B2B] text-xs text-[#F5C5B8] leading-relaxed">
-                              You cannot cancel a booking once payment has been made. Kindly contact Tàberg Falls at{' '}
-                              <a
-                                href="mailto:info@tabergfalls.com"
-                                className="underline font-medium text-white hover:text-[#D3A976]"
-                              >
-                                info@tabergfalls.com
-                              </a>{' '}
-                              for assistance.
-                            </div>
-                          )}
+                          <div className="p-2.5 bg-[#151A14] border border-white/10 text-xs text-[#C8CEC6] leading-relaxed">
+                            Self-service cancellation is unavailable online. To request or confirm a cancellation, contact Tàberg Falls at{' '}
+                            <a
+                              href={buildCancelContactHref(res)}
+                              className="underline font-medium text-[#D3A976] hover:text-[#F5F1E8]"
+                            >
+                              info@tabergfalls.com
+                            </a>{' '}
+                            with confirmation code <span className="font-mono-tabular text-[#F5F1E8]">{res.confirmationCode}</span>.
+                          </div>
                         </div>
                       )}
                     </div>

@@ -24,7 +24,7 @@ export const FAQ_CATEGORIES: FaqCategory[] = [
       {
         question: 'What is the cancellation policy?',
         answer:
-          'Plans change. Cancel 30 or more days before check-in for a full refund, or 14 to 29 days before for a 50% refund of the total stay price. Within 14 days of check-in the booking is non-refundable. Refunds are returned to your original payment method.',
+          'Plans change. Cancel 30 or more days before check-in for a full refund, or 14 to 29 days before for a 50% refund of the total stay price. Within 14 days of check-in the booking is non-refundable. To request or confirm any cancellation, please contact Tàberg Falls directly at info@tabergfalls.com with your confirmation code, and eligible refunds will be returned to your original payment method.',
       },
       {
         question: 'Why should I book direct instead of through Airbnb?',

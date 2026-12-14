@@ -3,7 +3,6 @@ import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { MapPin, Menu, X } from './components/Icons';
 import { AboutPage } from './components/AboutPage';
-import { AdminDashboardPage } from './components/AdminDashboardPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HomePage } from './components/HomePage';
 import { LocalFavoritesPage } from './components/LocalFavoritesPage';
@@ -16,10 +15,13 @@ import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import {
   AvailabilityBlock,
   Reservation,
-  ReservationStatus,
   Villa,
 } from './types/booking';
-import { getNightsBetween } from './utils/dates';
+import {
+  applyLivePropertyCalendars,
+  getNightsBetween,
+  isBeforeReservationResetCutoff,
+} from './utils/dates';
 import {
   captureUtmAttribution,
   initializeTrackingPixels,
@@ -27,7 +29,7 @@ import {
   updateDocumentSeo,
 } from './utils/tracking';
 
-export type SitePage = 'home' | 'the-vista' | 'stays' | 'experiences' | 'about' | 'admin';
+export type SitePage = 'home' | 'the-vista' | 'stays' | 'experiences' | 'about';
 
 const VALID_PAGES: SitePage[] = [
   'home',
@@ -35,7 +37,6 @@ const VALID_PAGES: SitePage[] = [
   'stays',
   'experiences',
   'about',
-  'admin',
 ];
 
 const PAGE_SEO: Record<SitePage, { title: string; description: string }> = {
@@ -63,11 +64,6 @@ const PAGE_SEO: Record<SitePage, { title: string; description: string }> = {
     title: 'Our Story & Adirondack Location — Tàberg Falls',
     description:
       'Learn the story behind Tàberg Falls Private Villas and explore directions, drive times, and our interactive location map in Oneida County, NY.',
-  },
-  admin: {
-    title: 'Host Management Console — Tàberg Falls',
-    description:
-      'Host reservations control, manual calendar holds, website audit checklist, and campaign tracking console for Tàberg Falls.',
   },
 };
 
@@ -112,10 +108,28 @@ function TabergFallsWebsite() {
   const [bookingsOpen, setBookingsOpen] = useState<boolean>(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
+  const [, setLiveCalendarVersion] = useState<number>(0);
 
   useEffect(() => {
     captureUtmAttribution();
     initializeTrackingPixels();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/live-calendars')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.ok || !data.calendars) return;
+        applyLivePropertyCalendars(data.calendars);
+        setLiveCalendarVersion((v) => v + 1);
+      })
+      .catch(() => {
+        // Keep bundled tabergfalls.com snapshot if live sync fails
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -160,20 +174,22 @@ function TabergFallsWebsite() {
         limit(200)
       );
       const snap = await getDocs(q);
-      const items: AvailabilityBlock[] = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          reservationId: data.reservationId,
-          guestUid: data.guestUid,
-          villaSlug: data.villaSlug,
-          checkIn: data.checkIn,
-          checkOut: data.checkOut,
-          status: data.status,
-          source: data.source || 'guest_booking',
-          note: data.note || '',
-        };
-      });
+      const items: AvailabilityBlock[] = snap.docs
+        .filter((d) => !isBeforeReservationResetCutoff(d.data().createdAt))
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            reservationId: data.reservationId,
+            guestUid: data.guestUid,
+            villaSlug: data.villaSlug,
+            checkIn: data.checkIn,
+            checkOut: data.checkOut,
+            status: data.status,
+            source: data.source || 'guest_booking',
+            note: data.note || '',
+          };
+        });
       setAvailabilityBlocks(items);
     } catch (err) {
       try {
@@ -200,39 +216,41 @@ function TabergFallsWebsite() {
         limit(50)
       );
       const snap = await getDocs(q);
-      const list: Reservation[] = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          guestUid: data.guestUid,
-          confirmationCode: data.confirmationCode,
-          villaSlug: data.villaSlug,
-          villaName: data.villaName,
-          checkIn: data.checkIn,
-          checkOut: data.checkOut,
-          nights: data.nights,
-          guests: data.guests,
-          guestName: data.guestName,
-          guestEmail: data.guestEmail,
-          guestPhone: data.guestPhone,
-          specialRequests: data.specialRequests || '',
-          addons: data.addons || [],
-          nightlyRate: data.nightlyRate,
-          addonsTotal: data.addonsTotal,
-          taxAmount: data.taxAmount,
-          securityDeposit: data.securityDeposit,
-          totalAmount: data.totalAmount,
-          paymentMethod: data.paymentMethod || 'card',
-          paymentPlan: data.paymentPlan || 'full',
-          paymentSummary: data.paymentSummary || 'Card payment',
-          amountPaidNow:
-            typeof data.amountPaidNow === 'number' ? data.amountPaidNow : data.totalAmount,
-          balanceDue: typeof data.balanceDue === 'number' ? data.balanceDue : 0,
-          status: data.status,
-          createdAt: data.createdAt,
-          updatedAt: data.updatedAt,
-        };
-      });
+      const list: Reservation[] = snap.docs
+        .filter((d) => !isBeforeReservationResetCutoff(d.data().createdAt))
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            guestUid: data.guestUid,
+            confirmationCode: data.confirmationCode,
+            villaSlug: data.villaSlug,
+            villaName: data.villaName,
+            checkIn: data.checkIn,
+            checkOut: data.checkOut,
+            nights: data.nights,
+            guests: data.guests,
+            guestName: data.guestName,
+            guestEmail: data.guestEmail,
+            guestPhone: data.guestPhone,
+            specialRequests: data.specialRequests || '',
+            addons: data.addons || [],
+            nightlyRate: data.nightlyRate,
+            addonsTotal: data.addonsTotal,
+            taxAmount: data.taxAmount,
+            securityDeposit: data.securityDeposit,
+            totalAmount: data.totalAmount,
+            paymentMethod: data.paymentMethod || 'card',
+            paymentPlan: data.paymentPlan || 'full',
+            paymentSummary: data.paymentSummary || 'Card payment',
+            amountPaidNow:
+              typeof data.amountPaidNow === 'number' ? data.amountPaidNow : data.totalAmount,
+            balanceDue: typeof data.balanceDue === 'number' ? data.balanceDue : 0,
+            status: data.status,
+            createdAt: data.createdAt,
+            updatedAt: data.updatedAt,
+          };
+        });
       list.sort((a, b) => (b.checkIn > a.checkIn ? 1 : -1));
       setMyReservations(list);
     } catch (err) {
@@ -300,46 +318,19 @@ function TabergFallsWebsite() {
     ]);
   };
 
-  const handleReservationCancelled = (reservationId: string) => {
-    setMyReservations((prev) =>
-      prev.map((r) => (r.id === reservationId ? { ...r, status: 'cancelled' } : r))
-    );
-    setAvailabilityBlocks((prev) => prev.filter((b) => b.reservationId !== reservationId));
-  };
-
-  const handleAdminReservationStatusChanged = (
-    reservationId: string,
-    status: ReservationStatus
-  ) => {
-    setMyReservations((prev) =>
-      prev.map((r) => (r.id === reservationId ? { ...r, status } : r))
-    );
-    if (status === 'confirmed') {
-      setAvailabilityBlocks((prev) =>
-        prev.map((b) =>
-          b.reservationId === reservationId ? { ...b, status: 'confirmed' } : b
-        )
-      );
-    } else if (status === 'declined' || status === 'cancelled') {
-      setAvailabilityBlocks((prev) =>
-        prev.filter((b) => b.reservationId !== reservationId)
-      );
-    }
-  };
-
-  const handleManualHoldCreated = (block: AvailabilityBlock) => {
-    setAvailabilityBlocks((prev) => [block, ...prev]);
-  };
-
-  const handleManualHoldReleased = (blockId: string) => {
-    setAvailabilityBlocks((prev) => prev.filter((b) => b.id !== blockId));
-  };
-
   const handleUpdatedNote = (reservationId: string, specialRequests: string) => {
     setMyReservations((prev) =>
       prev.map((r) => (r.id === reservationId ? { ...r, specialRequests } : r))
     );
   };
+
+  const activeBookingsCount = useMemo(
+    () =>
+      myReservations.filter(
+        (r) => r.status === 'pending' || r.status === 'confirmed'
+      ).length,
+    [myReservations]
+  );
 
   return (
     <div className="min-h-screen bg-[#151A14] text-[#F5F1E8] flex flex-col overflow-x-clip">
@@ -430,6 +421,15 @@ function TabergFallsWebsite() {
             >
               FAQ
             </button>
+            <button
+              type="button"
+              onClick={() => setBookingsOpen(true)}
+              className="hover:text-[#D3A976] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {activeBookingsCount > 0
+                ? `My Bookings (${activeBookingsCount})`
+                : 'My Bookings'}
+            </button>
           </nav>
 
           {/* Zone 3: 1 Primary Action Button (+ compact mobile drawer trigger) */}
@@ -490,9 +490,21 @@ function TabergFallsWebsite() {
             <button
               type="button"
               onClick={handleJumpToFaq}
-              className="block w-full text-left py-2 text-[#F5F1E8] cursor-pointer"
+              className="block w-full text-left py-2 border-b border-white/10 text-[#F5F1E8] cursor-pointer"
             >
               FAQ
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setBookingsOpen(true);
+              }}
+              className="block w-full text-left py-2 text-[#D3A976] font-medium cursor-pointer"
+            >
+              {activeBookingsCount > 0
+                ? `My Bookings (${activeBookingsCount})`
+                : 'My Bookings'}
             </button>
           </div>
         )}
@@ -557,19 +569,6 @@ function TabergFallsWebsite() {
 
         {currentPage === 'about' && (
           <AboutPage onGoToStays={() => navigateTo('stays')} />
-        )}
-
-        {currentPage === 'admin' && (
-          <AdminDashboardPage
-            user={user}
-            availabilityBlocks={availabilityBlocks}
-            onRefreshAvailability={loadAvailability}
-            onReservationStatusChanged={handleAdminReservationStatusChanged}
-            onManualHoldCreated={handleManualHoldCreated}
-            onManualHoldReleased={handleManualHoldReleased}
-            onOpenVistaLanding={() => navigateTo('the-vista')}
-            onBackToSite={() => navigateTo('home')}
-          />
         )}
       </main>
 
@@ -650,6 +649,17 @@ function TabergFallsWebsite() {
                   className="hover:text-[#D4B787] transition-colors cursor-pointer"
                 >
                   FAQ
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setBookingsOpen(true)}
+                  className="hover:text-[#D4B787] transition-colors cursor-pointer"
+                >
+                  {activeBookingsCount > 0
+                    ? `My Bookings (${activeBookingsCount})`
+                    : 'My Bookings'}
                 </button>
               </li>
               {user && (
@@ -733,14 +743,13 @@ function TabergFallsWebsite() {
         />
       )}
 
-      {/* Guest Reservations Drawer */}
+      {/* Guest Bookings Drawer */}
       <MyBookingsDrawer
         open={bookingsOpen}
         user={user}
         reservations={myReservations}
         loading={reservationsLoading}
         onClose={() => setBookingsOpen(false)}
-        onCancelled={handleReservationCancelled}
         onUpdatedNote={handleUpdatedNote}
       />
     </div>

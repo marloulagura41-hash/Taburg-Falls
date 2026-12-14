@@ -189,14 +189,7 @@ service cloud.firestore {
         (!('balanceDue' in existing()) || incoming().balanceDue == existing().balanceDue) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          // Action 1: Guest cancels own pending/confirmed reservation
-          (
-            existing().guestUid == request.auth.uid &&
-            incoming().status == 'cancelled' &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
-            (!exists(/databases/$(database)/documents/availability/$(reservationId)) || getAfter(/databases/$(database)/documents/availability/$(reservationId)).data.status == 'cancelled')
-          ) ||
-          // Action 2: Guest updates contact phone or arrival requests
+          // Action 1: Guest updates contact phone or arrival requests
           (
             existing().guestUid == request.auth.uid &&
             incoming().status == existing().status &&
@@ -274,13 +267,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) && (
-          // Action 1: Guest cancels own stay
-          (
-            existing().guestUid == request.auth.uid &&
-            incoming().status == 'cancelled' &&
-            getAfter(/databases/$(database)/documents/reservations/$(blockId)).data.status == 'cancelled'
-          ) ||
-          // Action 2: Host Admin accepts pending reservation
+          // Action 1: Host Admin accepts pending reservation
           (
             isAdmin() &&
             existing().status == 'pending' &&

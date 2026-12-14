@@ -93,6 +93,7 @@ interface CheckoutViewProps {
   onFillTestCard: () => void;
   isUserSignedIn: boolean;
   authLoading: boolean;
+  googleSignInError: string;
   onGoogleSignIn: () => void;
   submitting: boolean;
   errorMessage: string;
@@ -178,6 +179,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   onFillTestCard,
   isUserSignedIn,
   authLoading,
+  googleSignInError,
   onGoogleSignIn,
   submitting,
   errorMessage,
@@ -424,7 +426,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                   <button
                     type="button"
                     onClick={onGoogleSignIn}
-                    disabled={authLoading}
+                    disabled={authLoading || submitting}
                     className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-white hover:bg-[#F7F8FA] text-[#1F1F1F] border border-[#747775] text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 shadow-xs"
                   >
                     <svg viewBox="0 0 48 48" className="w-4 h-4 shrink-0" aria-hidden="true">
@@ -449,6 +451,11 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
                   </button>
                 )}
               </div>
+              {!isUserSignedIn && googleSignInError && (
+                <p role="alert" className="text-xs font-medium text-[#8C2B1D] bg-[#FCECE9] border border-[#E4A99F] rounded-xl p-3.5">
+                  {googleSignInError}
+                </p>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
@@ -999,7 +1006,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             <div className="space-y-3 pt-1">
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || authLoading}
                 className="w-full py-3.5 px-6 rounded-full bg-[#61735B] hover:bg-[#50604A] text-white text-sm sm:text-base font-medium transition-colors disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-sm"
               >
                 <Lock className="w-4 h-4 shrink-0" />

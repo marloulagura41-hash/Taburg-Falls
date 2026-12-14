@@ -35,15 +35,19 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
   const [noteDraft, setNoteDraft] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
+  const [signingIn, setSigningIn] = useState(false);
 
   if (!open) return null;
 
   const handleSignIn = async () => {
     setFeedback('');
+    setSigningIn(true);
     try {
       await signInWithGoogleBasic();
     } catch (err) {
       setFeedback(formatGoogleAuthError(err));
+    } finally {
+      setSigningIn(false);
     }
   };
 
@@ -115,7 +119,7 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
 
         <div className="p-4 sm:p-6 flex-1 space-y-5">
           {feedback && (
-            <div className="p-3 bg-[#47211B] border border-[#8C3B2B] text-xs text-[#F5C5B8]">
+            <div role="status" className="p-3 bg-[#47211B] border border-[#8C3B2B] text-xs text-[#F5C5B8]">
               {feedback}
             </div>
           )}
@@ -132,9 +136,10 @@ export const MyBookingsDrawer: React.FC<MyBookingsDrawerProps> = ({
               <button
                 type="button"
                 onClick={handleSignIn}
-                className="px-6 py-2.5 bg-[#D3A976] text-[#151A14] text-sm font-semibold hover:bg-[#E0BC8E] transition-colors cursor-pointer"
+                disabled={signingIn}
+                className="px-6 py-2.5 bg-[#D3A976] text-[#151A14] text-sm font-semibold hover:bg-[#E0BC8E] transition-colors cursor-pointer disabled:opacity-50"
               >
-                Sign In with Google
+                {signingIn ? 'Connecting…' : 'Sign In with Google'}
               </button>
             </div>
           ) : loading ? (
